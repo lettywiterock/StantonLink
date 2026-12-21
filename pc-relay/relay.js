@@ -270,7 +270,9 @@ function startDiscovery() {
     const payload = {
       svc: 'stantonlink.relay',
       ver: 1,
-      name: os.hostname(),
+      // 名字写死，不要用 os.hostname()：电脑名默认就是 Windows 用户名，
+      // 而且很多玩家拿同一个名字当游戏 ID，等于把身份广播给整个局域网。
+      name: 'StantonLink 中继',
       ws: `ws://${ip}:${PORT}${WS_PATH}`,
       host: ip,
       port: PORT,

@@ -29,6 +29,9 @@ export class Settings {
   static readonly DEF_PORT: number = 28765;
   static readonly DEF_HZ: number = 15;
 
+  /** 老版本用过的端口，只用于识别并迁移，不再参与连接 */
+  static readonly LEGACY_PORT: number = 8765;
+
   static init(): void {
     PersistentStorage.persistProp(CfgKey.KIND, 'wifi');
     PersistentStorage.persistProp(CfgKey.HOST, Settings.DEF_HOST);
@@ -75,9 +78,13 @@ export class Settings {
     AppStorage.setOrCreate<boolean>(CfgKey.VIBRATE, v);
   }
 
+  /**
+   * 通道：第一版只有 WiFi。
+   * USB 直连和蓝牙的传输代码还在仓库里，但界面上不暴露 —— 存过 usb / ble 的
+   * 老配置一律当 wifi 处理，否则用户会卡在一个根本没实装的通道上。
+   */
   static kind(): string {
-    const v: string | undefined = AppStorage.get<string>(CfgKey.KIND);
-    return v === undefined || v.length === 0 ? 'wifi' : v;
+    return 'wifi';
   }
 
   static setKind(v: string): void {
@@ -112,6 +119,11 @@ export class Settings {
   static port(): number {
     const v: number | undefined = AppStorage.get<number>(CfgKey.PORT);
     if (v === undefined || v <= 0) {
+      return Settings.DEF_PORT;
+    }
+    // 老版本把 8765 写进了持久化，扫这个端口永远发现不到中继，一律迁到固定端口
+    if (v === Settings.LEGACY_PORT) {
+      AppStorage.setOrCreate<number>(CfgKey.PORT, Settings.DEF_PORT);
       return Settings.DEF_PORT;
     }
     return v;
