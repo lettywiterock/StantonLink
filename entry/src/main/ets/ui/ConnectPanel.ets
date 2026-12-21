@@ -1,5 +1,6 @@
 import { CfgKey, Settings } from '../core/config/Settings';
 import { telemetry } from '../core/api/TelemetryApiProxy';
+import { LinkState } from '../core/model/TelemetryModel';
 import { LanDiscovery, RelayCandidate } from '../core/transport/LanDiscovery';
 import { Pal } from './theme/Theme';
 
@@ -27,6 +28,8 @@ export struct ConnectPanel {
   @State scanning: boolean = false;
   @State scanMsg: string = '';
   @State candidates: RelayCandidate[] = [];
+  /** 连接动作互斥。故意不用 @State：它一变就重刷界面，正是要避免的那种回环 */
+  private linking: boolean = false;
 
   onClose: () => void = () => {
   };
@@ -70,7 +73,10 @@ export struct ConnectPanel {
     this.stats = telemetry.stats();
   }
 
-  /** 广播发现：扫到的候选手动点选，不自动连接，避免打断用户当前操作 */
+  /**
+   * 广播发现：扫到什么就直接连上去，不再让用户再点一次「连接」。
+   * 只扫到一个（绝大多数情况）立刻接；扫到多个才让用户点选，点哪个连哪个。
+   */
   private async doScan(): Promise<void> {
     if (this.scanning) {
       return;
@@ -83,11 +89,49 @@ export struct ConnectPanel {
     this.scanning = false;
     if (list.length === 0) {
       this.scanMsg = '没找到。确认电脑上中继已启动，且手机和电脑连同一个 WiFi';
-    } else if (list.length === 1) {
-      this.pick(list[0]);
-      this.scanMsg = '已找到「' + list[0].name + '」，点下方「连接」';
-    } else {
-      this.scanMsg = '找到 ' + list.length + ' 个，点选一个';
+      return;
+    }
+    // 一次只扫到一个就没什么可选的了；多个时优先接当前已配对的，避免连到别人的电脑
+    let target: RelayCandidate = list[0];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].host === this.host) {
+        target = list[i];
+        break;
+      }
+    }
+    if (list.length > 1 && target.host !== this.host) {
+      this.scanMsg = '找到 ' + list.length + ' 个，点一个就直接连上';
+      return;
+    }
+    this.connectTo(target);
+  }
+
+  /**
+   * 选中并立刻连：telemetry.start() 内部会先停旧的再按新地址重开。
+   *
+   * 两道闸都是普通成员变量、不是 @State：自动连接是在扫描回调里触发的，
+   * 如果拿状态量做闸门，改状态会再刷一遍界面，容易演变成"重连→刷界面→再重连"的冒泡风暴。
+   * - linking：同一时刻只允许一次连接动作
+   * - 已经连着同一个中继且链路健康时直接返回，不为了刷新而断开重连
+   */
+  private connectTo(c: RelayCandidate): void {
+    if (this.linking) {
+      return;
+    }
+    if (this.running
+      && this.host === c.host
+      && this.port === c.port
+      && telemetry.currentLink() === LinkState.ONLINE) {
+      this.scanMsg = '已经连着「' + c.name + '」' + c.host + ':' + c.port;
+      return;
+    }
+    this.linking = true;
+    try {
+      this.pick(c);
+      this.doConnect();
+      this.scanMsg = '已连上「' + c.name + '」' + c.host + ':' + c.port;
+    } finally {
+      this.linking = false;
     }
   }
 
@@ -184,7 +228,7 @@ export struct ConnectPanel {
               .backgroundColor(this.host === c.host ? Pal.CARD : 'transparent')
               .borderRadius(6)
               .onClick(() => {
-                this.pick(c);
+                this.connectTo(c);
               })
             }, (c: RelayCandidate) => c.host + ':' + c.port)
           }

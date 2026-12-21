@@ -515,8 +515,27 @@ const MOCK_ALIAS = {
   v_power_set_shields_off: 'shd.off',
   v_power_set_thrusters_on: 'eng.on',
   v_power_set_thrusters_off: 'eng.off',
-  v_toggle_all_doors: 'cargo.open'
+  v_toggle_all_doors: 'cargo.open',
+  // 5.0 主模式：只有 NAV / SCM / 循环，没有 stealth
+  v_master_mode_set_nav: 'master.nav',
+  v_master_mode_set_scm: 'master.scm',
+  v_master_mode_cycle: 'master.cycle',
+  // 面板用的是"切换"版动作名（点一下开关），不是 set_on / set_off
+  v_power_toggle_weapons: 'wpn.toggle',
+  v_power_toggle_shields: 'shd.toggle',
+  v_power_toggle_thrusters: 'eng.toggle',
+  v_eject: 'seat.eject'
 };
+
+/**
+ * MOCK 专用的量子开关：点一下就在"开启 / 关闭"之间翻，不做对准、航行、冷却那套过程。
+ * LIVE 下这段完全不走，状态由游戏自己给。
+ */
+function mockApplyQuantumSpool() {
+  const on = mockState.qt === 3 || mockState.qt === 4;
+  mockState.qt = on ? 2 : 4;
+  mockState.qtSpool = on ? 0 : 1;
+}
 
 function mockApply(action, arg) {
   const now = Date.now();
@@ -542,11 +561,18 @@ function mockApply(action, arg) {
     mockState.master = 2;
   } else if (action === 'master.stealth') {
     mockState.master = 3;
+  } else if (action === 'master.cycle') {
+    mockState.master = mockState.master === 1 ? 2 : 1;
   } else if (action === 'quantum.spool') {
-    mockState.qt = 3;
-    mockState.qtSpool = 0;
+    mockApplyQuantumSpool(now);
   } else if (action === 'quantum.calibrate') {
     mockState.quantum = Math.max(5, mockState.quantum - 15);
+  } else if (action === 'wpn.toggle') {
+    mockState.pwWpn = mockState.pwWpn === 1 ? 0 : 1;
+  } else if (action === 'shd.toggle') {
+    mockState.pwShd = mockState.pwShd === 1 ? 0 : 1;
+  } else if (action === 'eng.toggle') {
+    mockState.pwEng = mockState.pwEng === 1 ? 0 : 1;
   } else if (action === 'wpn.on') {
     mockState.pwWpn = 1;
   } else if (action === 'wpn.off') {

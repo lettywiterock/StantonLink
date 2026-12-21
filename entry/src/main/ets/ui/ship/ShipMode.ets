@@ -77,17 +77,13 @@ export struct ShipMode {
     return '--';
   }
 
+  /** 量子只做开关：对准/航行/冷却这些中间过程不在面板上展开 */
   private qtText(v: number): string {
-    if (v === 1) {
+    if (v === 3 || v === 4) {
+      return '开启';
+    }
+    if (v === 1 || v === 2 || v === 5) {
       return '关闭';
-    } else if (v === 2) {
-      return '待机';
-    } else if (v === 3) {
-      return '对准中';
-    } else if (v === 4) {
-      return '航行中';
-    } else if (v === 5) {
-      return '冷却';
     }
     return '--';
   }
@@ -238,15 +234,15 @@ export struct ShipMode {
               accent: Pal.SHIP, action: Actions.MASTER_SCM, onTap: this.onCmd
             })
             ActionTile({
-              label: 'STL', sub: '静默', active: this.master === 3,
-              accent: Pal.SHIP, action: Actions.MASTER_STEALTH, onTap: this.onCmd
+              label: '循环', sub: 'NAV ⇄ SCM', active: false,
+              accent: Pal.SHIP, action: Actions.MASTER_CYCLE, onTap: this.onCmd
             })
           }
           .width('100%')
 
           Row({ space: 8 }) {
             ActionTile({
-              label: '量子', sub: this.qtText(this.qt) + ' ' + fmt(this.qtSpool * 100, 0) + '%',
+              label: '量子', sub: this.qtText(this.qt),
               active: this.qt === 3 || this.qt === 4, accent: Pal.SHIP,
               action: Actions.QT_SPOOL, onTap: this.onCmd
             })

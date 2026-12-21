@@ -32,6 +32,10 @@ export struct ActionTile {
     .borderRadius(10)
     .border({ width: 1, color: this.active ? this.accent : Pal.LINE })
     .onClick(() => {
+      // 空动作表示这块只做展示（例如目标名），别把空字符串发给游戏
+      if (this.action.length === 0) {
+        return;
+      }
       this.onTap(this.action, this.arg);
     })
   }
