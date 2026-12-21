@@ -1,0 +1,53 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+
+# ---- 签名材料与打包产物：含私钥/证书，绝不入库 ----
+/signing
+/.sign
+/dist
+*.p12
+*.p13
+*.csr
+*.cer
+*.pem
+*.key
+*.jks
+*.keystore
+*.bks
+*.p7b
+
+# ---- 中继本地配置：含游戏遥测口令，绝不入库 ----
+/pc-relay/config.json
+/pc-relay/config.*.json
+!/pc-relay/config.example.json
+/pc-relay/proto/**/*.js
+/pc-relay/relay.out.log
+/pc-relay/relay.err.log
+/pc-relay/discovery-relay.log
+/pc-relay/discovery-relay.err
+/pc-relay/*.log
+/pc-relay/*.err
+/pc-relay/*.pid
+
+# ---- 日志与临时文件 ----
+*.log
+*.pid
+*.tmp
+.DS_Store
+Thumbs.db
+
+*.exe
+*.dll
+
+# 中继依赖
+/pc-relay/node_modules

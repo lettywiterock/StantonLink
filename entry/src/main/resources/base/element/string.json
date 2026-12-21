@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Star Citizen telemetry pit panel"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "StantonLink main ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "StantonLink"
+    },
+    {
+      "name": "reason_bluetooth",
+      "value": "用于连接电脑端遥测中继（BLE 通道）"
+    }
+  ]
+}

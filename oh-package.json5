@@ -1,0 +1,6 @@
+{
+  "modelVersion": "6.0.0",
+  "description": "StantonLink - Star Citizen telemetry pit panel for HarmonyOS",
+  "dependencies": {},
+  "devDependencies": {}
+}

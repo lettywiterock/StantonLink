@@ -1,0 +1,45 @@
+﻿{
+    "port":  8765,
+    "host":  "0.0.0.0",
+    "wsPath":  "/link",
+    "grpcAddress":  "127.0.0.1:2942",
+    "protoPath":  "proto/sc/game/telemetry/v1/api.proto",
+    "serviceName":  "sc.game.telemetry.v1.GameTelemetryService",
+    "methodName":  "TelemetryStream",
+    "mock":  true,
+    "defaultHz":  15,
+    "maxHz":  20,
+    "discovery":  true,
+    "discoveryPort":  8765,
+    "actionField":  "action",
+    "actions":  {
+                    "gear.toggle":  {
+                                        "action":  "toggleLandingGear"
+                                    },
+                    "vtol.toggle":  {
+                                        "action":  "toggleVtol"
+                                    },
+                    "lights.toggle":  {
+                                          "action":  "toggleLights"
+                                      },
+                    "master.nav":  {
+                                       "action":  "setMasterMode",
+                                       "arg":  1
+                                   },
+                    "master.scm":  {
+                                       "action":  "setMasterMode",
+                                       "arg":  2
+                                   },
+                    "master.stealth":  {
+                                           "action":  "setMasterMode",
+                                           "arg":  3
+                                       },
+                    "quantum.spool":  {
+                                          "action":  "toggleQuantumSpool"
+                                      },
+                    "quantum.calibrate":  {
+                                              "action":  "calibrateQuantum"
+                                          }
+                },
+    "passphrase":  ""
+}

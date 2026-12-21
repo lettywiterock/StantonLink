@@ -1,0 +1,127 @@
+<html style="margin:0;padding:0;">
+<div style="background-color:transparent;box-sizing:border-box;font-family:'Roboto','PingFang SC','Segoe UI',Arial,sans-serif;color:#1A1B1C;">
+  <div style="background:#F4F3EE;border-radius:16px;padding:18px;box-sizing:border-box;--accent:#A3D5E8;">
+
+    <div style="font-size:16px;font-weight:600;">StantonLink 三层架构与数据流</div>
+    <div style="font-size:13px;color:#6B7280;margin-top:6px;line-height:1.5;">
+      游戏遥测只监听 <span style="font-weight:600;color:#1A1B1C;">127.0.0.1:2942</span>，手机无法直连，必须经 PC 中继；中继承担频率收敛、增量压缩、结构扁平化与动作映射。
+    </div>
+
+    <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">
+
+      <div style="padding:10px 12px;background:#FFFFFF;border:1px solid #E4E3DD;border-radius:12px;box-sizing:border-box;">
+        <div style="font-size:13px;font-weight:600;">星际公民游戏进程</div>
+        <div style="font-size:12px;color:#6B7280;margin-top:3px;line-height:1.5;">
+          gRPC server 127.0.0.1:2942 · GameTelemetryService.TelemetryStream · 双向流 · 20Hz 全量
+        </div>
+      </div>
+
+      <div style="text-align:center;font-size:11px;color:#6B7280;line-height:1.6;">
+        ↑ 动作写入（等同按键；战斗类动作官方排除）<br/>
+        ↓ 遥测 20Hz 全量
+      </div>
+
+      <div style="padding:10px 12px;background:linear-gradient(135deg, rgba(163,213,232,0.16), rgba(163,213,232,0.38));border:1px solid #E4E3DD;border-radius:12px;box-sizing:border-box;">
+        <div style="font-size:13px;font-weight:600;">PC 中继 relay.js（Node.js）</div>
+        <div style="font-size:12px;color:#4B5563;margin-top:4px;line-height:1.6;">
+          gRPC client → 扁平化点路径 → 增量 diff → 按客户端 hz 下发 → WebSocket 8765/link
+        </div>
+        <div style="font-size:12px;color:#6B7280;margin-top:3px;line-height:1.6;">
+          动作映射：gear.toggle → proto 动作字段（config.json 的 actions 可改）
+        </div>
+      </div>
+
+      <div style="text-align:center;font-size:11px;color:#6B7280;line-height:1.6;">
+        ⇅ WebSocket 文本帧 JSON：snap / d / ping-pong / cmd-ack
+      </div>
+
+      <div style="padding:12px;background:#FFFFFF;border:1px solid #E4E3DD;border-radius:12px;box-sizing:border-box;">
+        <div style="font-size:13px;font-weight:600;margin-bottom:8px;">手机 HAP（HarmonyOS / ArkUI）</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+
+          <div style="padding:8px 10px;border-left:3px solid #A3D5E8;background:rgba(163,213,232,0.12);border-radius:8px;">
+            <div style="font-size:12px;font-weight:600;">UI 显示层（只读 @StorageProp）</div>
+            <div style="font-size:11px;color:#6B7280;margin-top:2px;line-height:1.6;">
+              StatusBar · NormalMode（FPS）· ShipMode（驾驶）· ConnectPanel
+            </div>
+          </div>
+
+          <div style="padding:8px 10px;border-left:3px solid #94D4D0;background:rgba(148,212,208,0.14);border-radius:8px;">
+            <div style="font-size:12px;font-weight:600;">API 代理层（数据真相）</div>
+            <div style="font-size:11px;color:#6B7280;margin-top:2px;line-height:1.6;">
+              TelemetryApiProxy（吃 20Hz、推 10fps）· LinkQuality · CommandBus · ModeResolver · UiBridge
+            </div>
+          </div>
+
+          <div style="padding:8px 10px;border-left:3px solid #9BBBF4;background:rgba(155,187,244,0.14);border-radius:8px;">
+            <div style="font-size:12px;font-weight:600;">网络代理层（统一出口）</div>
+            <div style="font-size:11px;color:#6B7280;margin-top:2px;line-height:1.6;">
+              TransportManager ├ WsTransport（WiFi）├ UsbTransport（USB 共享 / hdc rport）└ BleTransport（GATT）
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:16px;padding:12px;background:#FFFFFF;border:1px solid #E4E3DD;border-radius:12px;box-sizing:border-box;">
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px;">防高频刷新：三级限流</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+
+        <div style="flex:1 1 120px;min-width:0;padding:10px;background:rgba(163,213,232,0.14);border-radius:10px;box-sizing:border-box;">
+          <div style="font-size:11px;color:#6B7280;">① 入口</div>
+          <div style="font-size:18px;font-weight:600;">20 Hz</div>
+          <div style="font-size:11px;color:#6B7280;">全部合并进 3 张 Map（开销极低）</div>
+        </div>
+
+        <div style="flex:1 1 120px;min-width:0;padding:10px;background:rgba(148,212,208,0.16);border-radius:10px;box-sizing:border-box;">
+          <div style="font-size:11px;color:#6B7280;">② 合并窗口</div>
+          <div style="font-size:18px;font-weight:600;">100 ms</div>
+          <div style="font-size:11px;color:#6B7280;">期间 N 帧只触发 1 次 UI 推送</div>
+        </div>
+
+        <div style="flex:1 1 120px;min-width:0;padding:10px;background:rgba(155,187,244,0.18);border-radius:10px;box-sizing:border-box;">
+          <div style="font-size:11px;color:#6B7280;">③ 出界面</div>
+          <div style="font-size:18px;font-weight:600;">10 fps</div>
+          <div style="font-size:11px;color:#6B7280;">写前比对 + 数值量化，值不变不写</div>
+        </div>
+
+      </div>
+      <div style="font-size:11px;color:#6B7280;margin-top:8px;line-height:1.6;">
+        结果：界面重绘率与游戏帧率解耦；游戏飙到 20Hz，面板也不会跟着抖。
+      </div>
+    </div>
+
+    <div style="margin-top:16px;padding:12px;background:#FFFFFF;border:1px solid #E4E3DD;border-radius:12px;box-sizing:border-box;">
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px;">双模式状态机（FPS ↔ 驾驶，280ms 迟滞）</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;">
+
+        <div style="flex:1 1 110px;min-width:0;padding:10px;background:rgba(107,124,143,0.12);border-radius:10px;box-sizing:border-box;">
+          <div style="font-size:12px;font-weight:600;">BOOT</div>
+          <div style="font-size:11px;color:#6B7280;margin-top:2px;line-height:1.6;">game.state ≠ IN_GAME</div>
+        </div>
+
+        <div style="flex:1 1 110px;min-width:0;padding:10px;background:rgba(242,163,60,0.16);border-radius:10px;box-sizing:border-box;">
+          <div style="font-size:12px;font-weight:600;">NORMAL</div>
+          <div style="font-size:11px;color:#6B7280;margin-top:2px;line-height:1.6;">ON_FOOT / EVA / 地面</div>
+        </div>
+
+        <div style="flex:1 1 110px;min-width:0;padding:10px;background:rgba(57,211,255,0.14);border-radius:10px;box-sizing:border-box;">
+          <div style="font-size:12px;font-weight:600;">SHIP</div>
+          <div style="font-size:11px;color:#6B7280;margin-top:2px;line-height:1.6;">operatorMode 属舰载 或 SEATED+PILOT</div>
+        </div>
+
+      </div>
+      <div style="font-size:11px;color:#6B7280;margin-top:8px;line-height:1.6;">
+        条件满足后需连续稳定 280ms 才切换，避免上下船时字段连跳导致界面横跳；BOOT 出发不等待。
+      </div>
+    </div>
+
+    <div style="font-size:11px;color:#6B7280;margin-top:12px;line-height:1.7;">
+      口径说明：端口 2942、20Hz、双向流与动作写入能力来自 RSI 官方 SDK 5.0.0 文档；152 个数据点字段来自社区数据字典（gameglass）；
+      本图为按上述机制自绘的示意结构，非官方架构图。HAP 已在 DevEco Studio 26.0.1 编译通过（未签名）。
+    </div>
+
+  </div>
+</div>
+</html>
