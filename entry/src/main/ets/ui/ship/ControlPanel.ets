@@ -500,7 +500,9 @@ export struct ControlPanel {
 
   /** 这些是布尔开关，点下去就能预判下一态；呼叫、变形、量子不预判 */
   private canPend(id: string): boolean {
-    return id === 'v_lights' || id === 'v_ifcs_vector_decoupling_toggle' 
+    // 注意：这一串 || 不能断在行尾漏掉，否则 JS 会在换行处自动补分号，
+    // 后半段比较变成一条废语句，起落架/引擎/采矿就永远没有预判反馈。
+    return id === 'v_lights' || id === 'v_ifcs_vector_decoupling_toggle' ||
       id === 'v_power_toggle' || id === 'v_power_toggle_thrusters' ||
       id === 'power.engines' || id === 'power.weapons' || id === 'power.shields' ||
       id === 'v_toggle_landing_system' || id === 'v_set_mining_mode';
