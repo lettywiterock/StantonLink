@@ -32,6 +32,10 @@ struct Index {
   @StorageProp('cfg.privacyOk') privacyOk: boolean = false;
   /** 上一次的中继形态，用来识别"真的上船/下船"还是同状态的重复帧 */
   private lastMode: number = 0;
+  /** 自动配对已尝试次数（只用于显示进度与放弃阈值） */
+  private pairTries: number = 0;
+  /** 页面已销毁：打断配对循环，避免后台空转扫描 */
+  private gone: boolean = false;
 
   aboutToAppear(): void {
     // 记住上次选的形态：飞行=2 / 步行=1 / auto 就交回中继判定
@@ -43,34 +47,58 @@ struct Index {
     }
     // 未同意隐私政策前不联网、不采集（应用市场合规要求）
     if (Settings.privacyOk()) {
-      telemetry.start();
+      // 只有确实知道中继在哪才去连；不知道就先找，别拿一个猜的地址死重连
+      if (Settings.hostReady()) {
+        telemetry.start();
+      }
       this.autoDiscover();
     }
   }
 
   /**
-   * 首次使用（地址还是示例值）时广播找一次中继，省掉手输 IP。
-   * 用户配过地址就不再打扰；扫到多个只取第一个，其余在设置页可选。
+   * 手机端不要求用户填 IP：广播找中继，找不到就隔几秒再找，直到扫到为止。
+   * 用户唯一必须手填的东西在电脑端（游戏内的遥测口令），那本来也没法自动化。
    */
   private async autoDiscover(): Promise<void> {
-    if (Settings.kind() !== 'wifi' || Settings.host() !== Settings.DEF_HOST) {
+    if (Settings.kind() !== 'wifi' || Settings.hostReady()) {
       return;
     }
-    const list: RelayCandidate[] = await LanDiscovery.scan(Settings.port(), 2000);
-    if (list.length === 0) {
-      return;
+    this.pairTries = 0;
+    while (!this.gone && !Settings.hostReady() && this.pairTries < 40) {
+      this.pairTries++;
+      AppStorage.setOrCreate<string>('ui.event', '正在查找电脑上的中继…（第 ' + this.pairTries + ' 次）');
+      const list: RelayCandidate[] = await LanDiscovery.scan(Settings.port(), 1800);
+      if (list.length > 0) {
+        Settings.setHost(list[0].host);
+        Settings.setPort(list[0].port);
+        hilog.info(0x0001, 'SL-Index', 'paired relay %{public}s:%{public}d', list[0].host, list[0].port);
+        AppStorage.setOrCreate<string>('ui.event', '已自动连上中继 ' + list[0].host);
+        if (telemetry.isRunning()) {
+          telemetry.stop();
+        }
+        telemetry.start();
+        return;
+      }
+      await Index.sleep(2600);
     }
-    Settings.setHost(list[0].host);
-    Settings.setPort(list[0].port);
-    AppStorage.setOrCreate<string>('ui.event', '已自动发现中继 ' + list[0].host);
-    hilog.info(0x0001, 'SL-Index', 'auto discovered %{public}s:%{public}d', list[0].host, list[0].port);
-    if (telemetry.isRunning()) {
-      telemetry.stop();
-      telemetry.start();
+    if (!this.gone && !Settings.hostReady()) {
+      const msg: string = '没找到中继：确认电脑上的中继已启动，且手机与电脑连同一个 WiFi';
+      AppStorage.setOrCreate<string>('ui.event', msg);
+      hilog.warn(0x0001, 'SL-Index', 'no relay found after %{public}d tries', this.pairTries);
     }
   }
 
+  /** ArkTS 里没有全局 sleep，这里包一层，配对重试之间用 */
+  private static sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => {
+        resolve();
+      }, ms);
+    });
+  }
+
   aboutToDisappear(): void {
+    this.gone = true;
     telemetry.stop();
   }
 
@@ -156,7 +184,9 @@ struct Index {
           onAgree: () => {
             Settings.setPrivacyOk(true);
             // 同意后才开始联网与自动发现
-            telemetry.start();
+            if (Settings.hostReady()) {
+              telemetry.start();
+            }
             this.autoDiscover();
           }
         })
@@ -201,9 +231,9 @@ struct Index {
       .border({ width: 1, color: Pal.LINE })
 
       Column({ space: 6 }) {
-        Text('1. PC 端启动 pc-relay（gRPC → WebSocket）').fontSize(11).fontColor(Pal.DIM)
-        Text('2. 游戏内开启 server.game.telemetry.enabled = 1').fontSize(11).fontColor(Pal.DIM)
-        Text('3. 右上角「设置」填电脑局域网 IP 后点连接').fontSize(11).fontColor(Pal.DIM)
+        Text('1. 电脑上打开 StantonLink Relay，点「启动中继」').fontSize(11).fontColor(Pal.DIM)
+        Text('2. LIVE 模式需在电脑端填一次游戏内的遥测口令').fontSize(11).fontColor(Pal.DIM)
+        Text('3. 手机与电脑连同一个 WiFi，两端自动配对，不用填 IP').fontSize(11).fontColor(Pal.DIM)
       }
       .alignItems(HorizontalAlign.Start)
       .margin({ top: 18 })

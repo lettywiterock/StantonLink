@@ -19,8 +19,14 @@ export class CfgKey {
  * 注意 persistProp 要在 UI 起来前调用一次（EntryAbility.onCreate 里调 Settings.init()）。
  */
 export class Settings {
-  static readonly DEF_HOST: string = '192.168.1.100';
-  static readonly DEF_PORT: number = 8765;
+  /**
+   * 默认地址故意留空，不写任何具体 IP。
+   * 以前这里填过一个示例地址（192.168.1.100），结果每个新用户首启都会拿着这个
+   * 「看起来像真的」的地址死命重连，界面只显示「连接中」，根本没法自查。
+   * 现在空串 = 未配置：先把状态如实告诉用户，再靠自动发现或手填解决。
+   */
+  static readonly DEF_HOST: string = '';
+  static readonly DEF_PORT: number = 28765;
   static readonly DEF_HZ: number = 15;
 
   static init(): void {
@@ -80,8 +86,24 @@ export class Settings {
 
   static host(): string {
     const v: string | undefined = AppStorage.get<string>(CfgKey.HOST);
-    return v === undefined || v.length === 0 ? Settings.DEF_HOST : v;
+    return v === undefined ? Settings.DEF_HOST : v.trim();
   }
+
+  /**
+   * 是否已经知道中继在哪。
+   * 空串，或者历史版本遗留的示例地址（192.168.1.100）都算未配置 ——
+   * 老用户升级上来时存的就是那个示例值，不能当有效地址用。
+   */
+  static hostReady(): boolean {
+    const h: string = Settings.host();
+    if (h.length === 0) {
+      return false;
+    }
+    return h !== Settings.LEGACY_PLACEHOLDER_HOST;
+  }
+
+  /** 老版本写进持久化的示例地址，仅用于识别并丢弃，不再参与连接 */
+  static readonly LEGACY_PLACEHOLDER_HOST: string = '192.168.1.100';
 
   static setHost(v: string): void {
     AppStorage.setOrCreate<string>(CfgKey.HOST, v);

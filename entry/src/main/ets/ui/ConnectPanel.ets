@@ -127,8 +127,8 @@ export struct ConnectPanel {
         if (this.kind !== 'ble') {
           Row({ space: 8 }) {
             Column() {
-              Text('电脑 IP').fontSize(10).fontColor(Pal.DIM)
-              TextInput({ text: this.host, placeholder: '192.168.1.100' })
+              Text('电脑 IP（一般不用填）').fontSize(10).fontColor(Pal.DIM)
+              TextInput({ text: this.host, placeholder: '自动发现' })
                 .type(InputType.Normal)
                 .fontSize(13)
                 .height(38)
@@ -143,7 +143,7 @@ export struct ConnectPanel {
 
             Column() {
               Text('端口').fontSize(10).fontColor(Pal.DIM)
-              TextInput({ text: this.portText, placeholder: '8765' })
+              TextInput({ text: this.portText, placeholder: '28765' })
                 .type(InputType.Number)
                 .fontSize(13)
                 .height(38)

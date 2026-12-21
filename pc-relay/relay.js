@@ -68,12 +68,21 @@ const protoArg = argv.find((a) => a.startsWith('--proto='));
 const PROTO_PATH = protoArg ? protoArg.slice('--proto='.length) : cfg.protoPath;
 const WS_PATH = cfg.wsPath;
 
+/**
+ * 虚拟网卡：Hyper-V / WSL / Docker / VMware / 蓝牙 等。
+ * 这些地址本机自己有，但手机连不到，绝不能出现在「该填什么」和发现应答里。
+ */
+const VIRTUAL_NIC = /vethernet|hyper-?v|wsl|docker|virtualbox|vmware|vmnet|tailscale|zerotier|tap-|tun\d|npcap|loopback|bluetooth|蓝牙|虚拟/i;
+
 /** 本机局域网 IPv4，用于告诉用户手机上该填什么 */
 function lanIPs() {
   const os = require('os');
   const out = [];
   const ifaces = os.networkInterfaces();
   for (const name of Object.keys(ifaces)) {
+    if (VIRTUAL_NIC.test(name)) {
+      continue;
+    }
     for (const ni of ifaces[name] || []) {
       if (ni.family === 'IPv4' && !ni.internal) {
         out.push(ni.address);
@@ -198,8 +207,17 @@ wss.on('listening', () => {
 // 空闲时就是一个等待数据的 UDP socket，CPU 占用为 0，网络占用为 0 字节/秒。
 
 const DISCOVERY_PORT = (() => {
-  const a = argv.find((x) => x.startsWith('--udp='));
-  const raw = a ? Number(a.split('=')[1]) : (cfg.discoveryPort || PORT);
+  // 优先 --udp=；否则跟随 --port=（外壳固定传这个，避免 config 里的旧端口让手机发现不到）
+  for (const flag of ['--udp=', '--port=']) {
+    const a = argv.find((x) => x.startsWith(flag));
+    if (a) {
+      const n = Number(a.split('=')[1]);
+      if (n > 0 && n < 65536) {
+        return n;
+      }
+    }
+  }
+  const raw = cfg.discoveryPort || PORT;
   return raw > 0 && raw < 65536 ? raw : PORT;
 })();
 
@@ -212,12 +230,18 @@ function bestLocalIpFor(remote) {
     return remote;
   }
   const pref = String(remote).split('.').slice(0, 3).join('.') + '.';
+  // 1) 优先与探测源同 /24 的物理网卡地址
   for (const ip of ips) {
     if (ip.indexOf(pref) === 0) {
       return ip;
     }
   }
+  // 2) 退而求其次：常见家用私有段；仍然优先 192.168 而不是 172.x（后者常是虚拟网段）
   const priv = ips.filter((ip) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip));
+  const home = priv.filter((ip) => ip.indexOf('192.168.') === 0);
+  if (home.length > 0) {
+    return home[0];
+  }
   return priv.length > 0 ? priv[0] : ips[0];
 }
 

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -32,6 +33,14 @@ static class Program
 
 class MainForm : Form
 {
+    /**
+     * 中继监听端口，固定 5 位数。
+     * 4 位端口太容易被别的服务先占掉（我们踩过一次 8765 被残留进程占住的坑），
+     * 这个值对用户不可见也不需要改：手机端靠 UDP 自动发现拿到实际端口。
+     * 注意要和 relay.js / App 的默认端口保持一致。
+     */
+    private const int FixedPort = 28765;
+
     private readonly string baseDir;
     private readonly string payloadDir;
     private readonly string iniPath;
@@ -47,6 +56,8 @@ class MainForm : Form
     private TextBox txtProto;
     private TextBox txtLog;
     private TextBox txtUrl;
+    private TextBox txtPass;
+    private Button btnSavePass;
     private Button btnStart;
     private Button btnStop;
     private Button btnCopy;
@@ -82,8 +93,8 @@ class MainForm : Form
         catch
         {
         }
-        ClientSize = new Size(660, 640);
-        MinimumSize = new Size(660, 640);
+        ClientSize = new Size(660, 404);
+        MinimumSize = new Size(660, 404);
         // 固定贴在屏幕左上，避免居中后被别的窗口整块遮住（用户找不到程序是这个原因）
         StartPosition = FormStartPosition.Manual;
         try
@@ -104,6 +115,7 @@ class MainForm : Form
         BuildUi();
         LoadIni();
         BuildTray();
+        RemoveLegacyAutoStart();
 
         healthTimer = new Timer();
         healthTimer.Interval = 2000;
@@ -172,105 +184,94 @@ class MainForm : Form
         cbMode.FlatStyle = FlatStyle.Flat;
         Controls.Add(cbMode);
 
-        Label lp = new Label();
-        lp.Text = "端口";
-        lp.ForeColor = Color.FromArgb(107, 124, 143);
-        lp.AutoSize = true;
-        lp.Location = new Point(416, 104);
-        Controls.Add(lp);
-
+        // 端口固定为 5 位数（28765）：4 位端口容易被别的服务占，用户也不需要看见或改它
         numPort = new NumericUpDown();
         numPort.Minimum = 1024;
         numPort.Maximum = 65535;
-        numPort.Value = 8765;
-        numPort.Location = new Point(456, 100);
-        numPort.Width = 90;
-        numPort.BackColor = Color.FromArgb(20, 27, 35);
-        numPort.ForeColor = Color.FromArgb(215, 227, 238);
-        numPort.BorderStyle = BorderStyle.FixedSingle;
-        Controls.Add(numPort);
+        numPort.Value = FixedPort;
+        numPort.Visible = false;
+        numPort.Width = 1;
+        numPort.Height = 1;
 
-        Label lproto = new Label();
-        lproto.Text = "proto 路径（LIVE 用）";
-        lproto.ForeColor = Color.FromArgb(107, 124, 143);
-        lproto.AutoSize = true;
-        lproto.Location = new Point(18, 138);
-        Controls.Add(lproto);
-
+        // proto 路径保留默认值但不给用户看：LIVE 模式走包里自带的那份
         txtProto = new TextBox();
         txtProto.Text = "proto\\telemetry.proto";
-        txtProto.Location = new Point(160, 134);
-        txtProto.Width = 386;
-        txtProto.BackColor = Color.FromArgb(20, 27, 35);
-        txtProto.ForeColor = Color.FromArgb(215, 227, 238);
-        txtProto.BorderStyle = BorderStyle.FixedSingle;
-        Controls.Add(txtProto);
+        txtProto.Visible = false;
+        txtProto.Width = 1;
+        txtProto.Height = 1;
 
-        btnStart = MkButton("启动中继", 18, 172, 100, Color.FromArgb(57, 211, 255), Color.FromArgb(4, 18, 26), (s, e) => StartRelay(true));
+        // 遥测口令：LIVE 模式必须和游戏里 server.game.telemetry 显示的那串一致，
+        // 每次开游戏都可能变。让用户开记事本改 config.json 太容易改坏（BOM/引号），
+        // 所以这里直接给一个输入框，保存时写回 relaypayload\config.json 并重启中继。
+        Label lpass = new Label();
+        lpass.Text = "遥测口令";
+        lpass.ForeColor = Color.FromArgb(107, 124, 143);
+        lpass.AutoSize = true;
+        lpass.Location = new Point(18, 142);
+        Controls.Add(lpass);
+
+        txtPass = new TextBox();
+        txtPass.Location = new Point(90, 138);
+        txtPass.Width = 380;
+        txtPass.BackColor = Color.FromArgb(20, 27, 35);
+        txtPass.ForeColor = Color.FromArgb(61, 220, 151);
+        txtPass.BorderStyle = BorderStyle.FixedSingle;
+        txtPass.Font = new Font("Consolas", 9f);
+        Controls.Add(txtPass);
+
+        btnSavePass = MkButton("保存并重启", 480, 136, 140, Color.FromArgb(20, 27, 35), Color.FromArgb(57, 211, 255), (s, e) => SavePassAndRestart());
+        Controls.Add(btnSavePass);
+
+        btnStart = MkButton("启动中继", 18, 178, 110, Color.FromArgb(57, 211, 255), Color.FromArgb(4, 18, 26), (s, e) => StartRelay(true));
         Controls.Add(btnStart);
 
-        btnStop = MkButton("停止", 126, 172, 80, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => StopRelay());
+        btnStop = MkButton("停止", 136, 178, 90, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => StopRelay());
         Controls.Add(btnStop);
 
-        btnFirewall = MkButton("放行防火墙", 214, 172, 100, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => AllowFirewall());
+        btnFirewall = MkButton("放行防火墙", 234, 178, 124, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => AllowFirewall());
         Controls.Add(btnFirewall);
 
-        btnFolder = MkButton("打开目录", 322, 172, 90, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => OpenFolder());
-        Controls.Add(btnFolder);
-
         chkBootRelay = new CheckBox();
-        chkBootRelay.Text = "启动时自动开中继";
+        chkBootRelay.Text = "打开程序就自动开中继";
         chkBootRelay.ForeColor = Color.FromArgb(107, 124, 143);
         chkBootRelay.AutoSize = true;
         chkBootRelay.Checked = true;
-        chkBootRelay.Location = new Point(432, 176);
+        chkBootRelay.Location = new Point(410, 106);
         Controls.Add(chkBootRelay);
 
+        // 地址与端口不给用户看：手机端靠 UDP 自动发现中继，不需要人抄 IP。
+        // 控件仍保留（内部要用它的文本/值），只是不放进界面。
         Label lurl = new Label();
-        lurl.Text = "手机端填这个地址";
-        lurl.ForeColor = Color.FromArgb(107, 124, 143);
-        lurl.AutoSize = true;
-        lurl.Location = new Point(18, 214);
-        Controls.Add(lurl);
+        lurl.Visible = false;
+        lurl.Width = 1;
+        lurl.Height = 1;
 
         txtUrl = new TextBox();
-        txtUrl.ReadOnly = true;
-        txtUrl.Location = new Point(160, 210);
-        txtUrl.Width = 386;
-        txtUrl.BackColor = Color.FromArgb(13, 18, 24);
-        txtUrl.ForeColor = Color.FromArgb(61, 220, 151);
-        txtUrl.BorderStyle = BorderStyle.FixedSingle;
-        txtUrl.Text = "ws://" + PrimaryIp() + ":8765/link";
-        Controls.Add(txtUrl);
+        txtUrl.Visible = false;
+        txtUrl.Width = 1;
+        txtUrl.Height = 1;
+        txtUrl.Text = "ws://" + PrimaryIp() + ":" + FixedPort + "/link";
 
-        btnCopy = MkButton("复制", 556, 208, 76, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => CopyUrl());
-        Controls.Add(btnCopy);
+        btnCopy = MkButton("复制", 0, 0, 1, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => CopyUrl());
+        btnCopy.Visible = false;
 
+        // 不要开机自启、不要桌面快捷方式：便携程序保持"双击即用"，别做多余动作
         chkAutoStart = new CheckBox();
-        chkAutoStart.Text = "随 Windows 启动（最小化到托盘）";
-        chkAutoStart.ForeColor = Color.FromArgb(107, 124, 143);
-        chkAutoStart.AutoSize = true;
-        chkAutoStart.Location = new Point(18, 246);
-        chkAutoStart.CheckedChanged += (s, e) => ApplyAutoStart();
-        Controls.Add(chkAutoStart);
-
-        // 便携版没有安装过程，给一个一键在桌面放图标的入口，免得用户下次找不到程序
-        Button btnShortcut = MkButton("放到桌面", 486, 240, 110, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => MakeShortcut());
-        Controls.Add(btnShortcut);
+        chkAutoStart.Visible = false;
 
         Label llog = new Label();
-        llog.Text = "中继日志";
+        llog.Text = "日志";
         llog.ForeColor = Color.FromArgb(107, 124, 143);
         llog.AutoSize = true;
-        llog.Location = new Point(18, 280);
+        llog.Location = new Point(18, 218);
         Controls.Add(llog);
 
         txtLog = new TextBox();
         txtLog.Multiline = true;
         txtLog.ReadOnly = true;
         txtLog.ScrollBars = ScrollBars.Vertical;
-        txtLog.Location = new Point(18, 304);
-        txtLog.Size = new Size(614, 300);
+        txtLog.Location = new Point(18, 242);
+        txtLog.Size = new Size(614, 150);
         txtLog.BackColor = Color.FromArgb(8, 11, 15);
         txtLog.ForeColor = Color.FromArgb(154, 173, 191);
         txtLog.BorderStyle = BorderStyle.FixedSingle;
@@ -483,6 +484,10 @@ class MainForm : Form
         }
 
         bool mock = cbMode.SelectedIndex == 0;
+        if (!mock && ReadPassphrase().Length == 0)
+        {
+            AppendLog("[shell] 提醒：LIVE 模式还没填遥测口令，游戏那边会拒绝遥测；填好后点「保存并重启」");
+        }
         string args = "\"" + script + "\" " + (mock ? "--mock" : "--live") + " --port=" + ((int)numPort.Value);
         if (!mock && txtProto.Text.Trim().Length > 0)
         {
@@ -772,6 +777,95 @@ class MainForm : Form
         }
     }
 
+    // ------------------------------------------------------------ 遥测口令
+
+    private static readonly Regex RePass =
+        new Regex("\"passphrase\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.Compiled);
+
+    private string ConfigFilePath()
+    {
+        return payloadMissing ? null : Path.Combine(payloadDir, "config.json");
+    }
+
+    /** 读包里 config.json 的 passphrase（LIVE 模式连游戏 gRPC 需要它） */
+    private string ReadPassphrase()
+    {
+        try
+        {
+            string p = ConfigFilePath();
+            if (p == null || !File.Exists(p))
+            {
+                return "";
+            }
+            string text = File.ReadAllText(p, Encoding.UTF8);
+            Match m = RePass.Match(text);
+            return m.Success ? m.Groups[1].Value : "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /**
+     * 只替换 passphrase 一个字段，其余配置原样保留。
+     * 必须写无 BOM 的 UTF-8：带 BOM 会让 node 的 JSON.parse 首字符读到 U+FEFF 直接崩。
+     */
+    private bool SavePassphrase(string pass, out string err)
+    {
+        err = null;
+        try
+        {
+            string p = ConfigFilePath();
+            if (p == null || !File.Exists(p))
+            {
+                err = "找不到 relaypayload\\config.json";
+                return false;
+            }
+            string text = File.ReadAllText(p, Encoding.UTF8);
+            if (!RePass.IsMatch(text))
+            {
+                err = "config.json 里没有 passphrase 字段";
+                return false;
+            }
+            string esc = pass.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            text = RePass.Replace(text, "\"passphrase\": \"" + esc + "\"", 1);
+            File.WriteAllText(p, text, new UTF8Encoding(false));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            err = ex.Message;
+            return false;
+        }
+    }
+
+    /** 保存口令后重启中继，让新口令立即生效（LIVE 模式下不重启不会重新认证） */
+    private void SavePassAndRestart()
+    {
+        string pass = txtPass.Text.Trim();
+        string err;
+        if (!SavePassphrase(pass, out err))
+        {
+            AppendLog("[shell] 保存口令失败：" + err);
+            return;
+        }
+        AppendLog(pass.Length == 0
+            ? "[shell] 口令已清空（LIVE 模式会连不上游戏）"
+            : "[shell] 遥测口令已保存，重启中继生效");
+
+        bool wasRunning = (proc != null && !proc.HasExited);
+        if (wasRunning)
+        {
+            StopRelay();
+            System.Threading.Thread.Sleep(350);
+        }
+        if (wasRunning || chkBootRelay.Checked)
+        {
+            StartRelay(true);
+        }
+    }
+
     private void UpdateUrlText()
     {
         int port = (int)numPort.Value;
@@ -858,9 +952,7 @@ class MainForm : Form
     private void LoadIni()
     {
         bool mock = true;
-        int port = 8765;
         bool boot = true;
-        bool autoStart = false;
         string proto = "proto\\telemetry.proto";
         try
         {
@@ -873,10 +965,9 @@ class MainForm : Form
                     string k = kv[0].Trim();
                     string v = kv[1].Trim();
                     if (k == "mode") mock = (v == "mock");
-                    else if (k == "port") port = int.Parse(v);
                     else if (k == "boot") boot = (v == "1");
-                    else if (k == "autostart") autoStart = (v == "1");
                     else if (k == "proto") proto = v;
+                    // port / autostart 是旧版本留下的键：读走但不理，端口固定、也不做开机自启
                 }
             }
         }
@@ -884,10 +975,10 @@ class MainForm : Form
         {
         }
         cbMode.SelectedIndex = mock ? 0 : 1;
-        numPort.Value = port;
+        numPort.Value = FixedPort;
         chkBootRelay.Checked = boot;
-        chkAutoStart.Checked = autoStart;
         txtProto.Text = proto;
+        txtPass.Text = ReadPassphrase();
         UpdateUrlText();
     }
 
@@ -903,6 +994,25 @@ class MainForm : Form
             sb.AppendLine("proto=" + txtProto.Text.Trim());
             // 无 BOM 的 UTF-8：带 BOM 会让其它工具（含 node 的 JSON.parse）把首字符读成怪字符
             File.WriteAllText(iniPath, sb.ToString(), new UTF8Encoding(false));
+        }
+        catch
+        {
+        }
+    }
+
+    /** 老版本可能往 HKCU\...\Run 写过自启项；用户明确不要自启，这里主动清掉 */
+    private void RemoveLegacyAutoStart()
+    {
+        try
+        {
+            using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
+            {
+                if (rk != null)
+                {
+                    rk.DeleteValue("StantonLinkRelay", false);
+                }
+            }
         }
         catch
         {
