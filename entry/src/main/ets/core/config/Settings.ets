@@ -18,7 +18,7 @@ export class CfgKey {
  * 注意 persistProp 要在 UI 起来前调用一次（EntryAbility.onCreate 里调 Settings.init()）。
  */
 export class Settings {
-  static readonly DEF_HOST: string = '192.168.1.207';
+  static readonly DEF_HOST: string = '192.168.1.100';
   static readonly DEF_PORT: number = 8765;
   static readonly DEF_HZ: number = 15;
 

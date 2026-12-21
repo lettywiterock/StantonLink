@@ -1,5 +1,5 @@
 ﻿const WebSocket = require('ws');
-const ws = new WebSocket('ws://192.168.1.207:8765/link');
+const ws = new WebSocket('ws://127.0.0.1:8765/link');
 let n = 0;
 ws.on('open', () => { console.log('OPEN'); ws.send(JSON.stringify({ op: 'hello', hz: 5 })); });
 ws.on('message', (d) => { n++; if (n <= 2) console.log('MSG', String(d).slice(0, 160)); });

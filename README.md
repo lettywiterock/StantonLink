@@ -47,12 +47,22 @@ node relay.js --live
 
 **2. 手机端**
 
-用 DevEco Studio 打开工程根目录，签名后构建安装。手机与 PC 需在同一网段，App 设置里填 PC 的 IP（默认 `192.168.1.207`）。
+用 DevEco Studio 打开工程根目录，签名后构建安装。手机与 PC 需在同一网段，App 设置里填 PC 的 IP（默认示例 `192.168.1.100`）。
 
-## 关于凭据
+## 关于凭据与提交安全
 
 `pc-relay/config.json` 里有明文遥测口令，**已被 .gitignore 排除**，仓库里只有脱敏的 `config.example.json`。
 签名材料（`signing/`）、构建产物（`build/`、`dist/`）、依赖目录同样不入库。
+
+**每次提交前必须扫描**（退出码非 0 不得提交，规则见 [`docs/COMMIT-SAFETY.md`](docs/COMMIT-SAFETY.md)）：
+
+```powershell
+git add -A
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/precommit-scan.ps1
+```
+
+扫描覆盖：口令/密钥/token、私钥头、硬编码 IP、邮箱、手机号、危险文件名（`*.p12`、`config.json`、`local.properties` 等）。
+不要用 `--no-verify` 或临时改 `.gitignore` 绕过。AI 助手另见 [`AGENTS.md`](AGENTS.md)。
 
 ## 已知边界
 
