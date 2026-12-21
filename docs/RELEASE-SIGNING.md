@@ -74,6 +74,51 @@ git checkout build-profile.json5
 
 `scripts/precommit-scan.ps1` 的 `SIGNING_MATERIAL` 规则会拦这类字段，作为第二道保险。
 
+## DevEco 26 的实际落盘（已实测）
+
+界面里配好的签名**不写** `build-profile.json5` 的 `signingConfigs`（那个字段保持 `[]`），
+而是写进 `.sign\sign-config.json5`，可以有多条配置：
+
+```
+sign-config.json5
+  ├─ "default"  keyAlias: debugKey              → 调试材料
+  └─ "release"  keyAlias: stantonlink-release   → 发布材料
+```
+
+所以真正决定用哪条的，是 `build-profile.json5` 里 product 的绑定：
+
+```json5
+"products": [
+  {
+    "name": "default",
+    "signingConfig": "release",   // 必须是 release，指向上面那条
+```
+
+`signingConfig` 仍写 `"default"` 时，即使 release 配置填得再对，打出来的还是 debug 包。
+
+### certpath 必须用 AGC 下载的链文件
+
+给 `.cer` 只放单张叶子证书（我手工从链里拆出来的那种）会失败：
+
+```
+hvigor ERROR: Failed :entry:default@SignHap...
+Error Message: cause in cert file: ...\stantonlink-release.cer
+```
+
+签名时要靠证书链补齐中间 CA 和根 CA，必须用 AGC 原始下载的文件
+（本机即 `stantonlink-release-chain.cer`，2898 字节三张证书）。
+
+## 验证通过的实际输出
+
+```
+verify-app success
+type = release
+bundle-name = com.stantonlink.telemetry
+developer-id = 80086000142752401
+versionCode = 1001000   versionName = 1.1.0
+permissions = ohos.permission.INTERNET, ohos.permission.GET_NETWORK_INFO, ohos.permission.VIBRATE
+```
+
 ## 已知事实（避免重复踩）
 
 - 发布签名的包**不能装手机调试**，装机验证请用 debug hap
