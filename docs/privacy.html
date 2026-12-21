@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StantonLink 隐私政策</title>
+<style>
+  :root { --ink:#16181c; --dim:#5b6270; --line:#e6e4de; --bg:#fbfaf7; --accent:#0f7b8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:-apple-system,"PingFang SC","Segoe UI","Microsoft YaHei",Roboto,Arial,sans-serif;
+         font-size:15px; line-height:1.75; -webkit-text-size-adjust:100%; }
+  main { max-width:760px; margin:0 auto; padding:28px 20px 64px; }
+  h1 { font-size:22px; line-height:1.35; margin:0 0 6px; }
+  .meta { color:var(--dim); font-size:13px; margin-bottom:22px; }
+  h2 { font-size:16px; margin:30px 0 8px; padding-top:12px; border-top:1px solid var(--line); }
+  p, li { margin:8px 0; }
+  ul { padding-left:20px; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 4px; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border:1px solid var(--line); vertical-align:top; }
+  th { background:#f2f1ec; font-weight:600; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:14px 0; }
+  .kicker { color:var(--accent); font-weight:600; font-size:13px; letter-spacing:.04em; }
+  code { background:#f2f1ec; padding:1px 5px; border-radius:4px; font-size:13px; }
+  a { color:var(--accent); }
+  footer { margin-top:34px; color:var(--dim); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">STANTONLINK</div>
+  <h1>隐私政策</h1>
+  <div class="meta">生效日期：2026 年 12 月 21 日　·　最近更新：2026 年 12 月 21 日　·　适用于 HarmonyOS 应用“StantonLink”（包名 com.stantonlink.telemetry）及配套 Windows 中继程序</div>
+
+  <div class="box">
+    <strong>一句话版本：</strong>StantonLink 不设账号、不做统计埋点、没有自建服务器；
+    游戏数据只在你自己的电脑和你自己的手机之间、经本地局域网传输，不上传给我们，也不上传给任何第三方。
+  </div>
+
+  <h2>一、我们是谁</h2>
+  <p>StantonLink 是由个人开发者（以下称“我们”）制作的《星际公民》（Star Citizen）外置座舱面板工具，由一个 HarmonyOS 手机应用和一个在你自己电脑上运行的 Windows 中继程序组成。</p>
+  <p>本应用是非官方第三方工具，与 Cloud Imperium Games 及其关联公司无隶属关系，也未获得其背书。</p>
+  <p>本政策说明我们如何处理（以及<strong>不处理</strong>）你的信息。</p>
+
+  <h2>二、我们不收集的信息</h2>
+  <p>本应用没有注册和登录，因此我们<strong>不会</strong>收集、上传或存储以下任何内容：</p>
+  <ul>
+    <li>姓名、手机号、邮箱、身份证件、住址等身份信息；</li>
+    <li>游戏账号、密码、角色名与账号的绑定关系；</li>
+    <li>通讯录、短信、通话记录、相册、麦克风、摄像头、位置信息；</li>
+    <li>设备唯一标识（IMEI、OAID 等）、应用使用行为、崩溃分析或任何统计埋点数据。</li>
+  </ul>
+  <p>本应用不接入广告 SDK，也不接入任何第三方统计、推送或社交分享 SDK。</p>
+
+  <h2>三、数据流向：只在你自己的设备之间</h2>
+  <p>面板上显示的舰船、护盾、电力、速度等数据，来自你电脑上运行的《星际公民》客户端通过官方遥测接口（本机 <code>127.0.0.1</code>）提供的信息。</p>
+  <ul>
+    <li>运行在你电脑上的中继程序读取这些数据，并在局域网内转发给你的手机应用；</li>
+    <li>手机与电脑通过本地 Wi-Fi 自动发现彼此，传输在你的家庭/办公局域网内完成；</li>
+    <li>数据不经过我们的服务器，也不经过任何第三方服务器；<strong>我们没有服务器</strong>；</li>
+    <li>数据不在手机或电脑上持久保存，断开连接即停止传输。</li>
+  </ul>
+  <p>你在面板上按下的按钮，会以同样的局域网路径回传给中继并作用于你自己的游戏客户端。</p>
+
+  <h2>四、本机存储的内容</h2>
+  <p>为免去每次重连都重新配置，应用会在手机的应用私有目录内保存少量本地设置：</p>
+  <table>
+    <tr><th>内容</th><th>用途</th><th>保存位置</th></tr>
+    <tr><td>上次连接的中继信息（局域网地址、端口）与刷新频率</td><td>下次打开直接连上，免手填</td><td>应用沙箱私有目录，其他应用不可读</td></tr>
+    <tr><td>面板偏好（横竖屏、震动开关、显示项等）</td><td>记住你的使用习惯</td><td>同上</td></tr>
+    <tr><td>隐私政策同意状态</td><td>避免每次启动重复弹窗</td><td>同上</td></tr>
+  </table>
+  <p>上述内容不上传，且在你卸载应用时随应用数据一并删除。电脑端中继的配置文件（含端口、数据源选择、你在游戏内复制的遥测口令）
+  仅保存在你电脑本地，不会随任何数据上报。</p>
+
+  <h2>五、系统权限及用途</h2>
+  <p>本应用仅申请完成核心功能所必需的权限：</p>
+  <table>
+    <tr><th>权限</th><th>用途</th><th>不授予的后果</th></tr>
+    <tr><td>网络访问（INTERNET）</td><td>连接同一局域网内的中继程序</td><td>应用无法显示任何数据</td></tr>
+    <tr><td>获取网络状态（GET_NETWORK_INFO）</td><td>读取本机局域网地址，自动发现电脑上的中继</td><td>需手动填写地址，自动连接不可用</td></tr>
+    <tr><td>振动（VIBRATE）</td><td>按钮下发与声呐回波的触觉反馈，可在设置中关闭</td><td>无触觉反馈，功能不受影响</td></tr>
+  </table>
+  <p>本政策发布时，应用未申请蓝牙、定位、存储、相机、通讯录等权限。若后续版本增加蓝牙/USB 直连等能力，
+  我们会在启用前更新本政策，并在应用内重新征得你的同意。</p>
+
+  <h2>六、共享、转让与公开披露</h2>
+  <p>我们不会向任何第三方出售、共享、转让或公开披露你的信息。原因很简单：我们不持有这些信息。</p>
+  <p>本应用通过华为应用市场分发；你从应用市场下载、更新应用时产生的账号与设备信息，由华为按其自身隐私政策处理，与我们无关。</p>
+
+  <h2>七、数据跨境</h2>
+  <p>本应用不存在将你的数据传输出境的行为，因为我们不收集、也不接收你的数据。</p>
+
+  <h2>八、未成年人保护</h2>
+  <p>本应用是《星际公民》的辅助工具，不面向未成年人设计，也不收集任何年龄或身份信息。
+  若你是未成年人，请在监护人指导下使用，并注意游戏本身的年龄分级要求。</p>
+
+  <h2>九、你的权利</h2>
+  <ul>
+    <li><strong>撤回同意</strong>：在系统设置中清除本应用数据，或直接卸载应用；</li>
+    <li><strong>删除数据</strong>：卸载应用即删除第四条所列的全部本机设置；电脑端删除中继程序目录即可；</li>
+    <li><strong>查询与更正</strong>：由于我们不持有你的个人信息，需要核对时可在应用内直接查看本机设置。</li>
+  </ul>
+  <p>撤回同意不影响撤回前基于同意已进行的处理（本应用的处理仅发生在你本机，撤回后即停止）。</p>
+
+  <h2>十、数据安全</h2>
+  <p>局域网内的数据传输依赖你所处网络本身的安全条件。建议在可信的家庭/办公 Wi-Fi 下使用，
+  不要在公共热点上运行中继；电脑端中继的端口仅在你主动启动时开放，退出程序即关闭。</p>
+
+  <h2>十一、本政策的更新</h2>
+  <p>若应用功能变化导致处理方式改变，我们会更新本政策并修改文首的更新日期；
+  涉及权限新增或处理范围扩大时，会在应用内以弹窗方式重新征得同意。历史版本可在本页所在代码仓库的提交记录中查看。</p>
+
+  <h2>十二、联系我们</h2>
+  <p>对本政策或数据处理有任何疑问、投诉或删除请求，可通过以下方式联系：</p>
+  <ul>
+    <li>GitHub 仓库的 Issues：<a href="https://github.com/lettywiterock/StantonLink/issues" rel="noopener">github.com/lettywiterock/StantonLink/issues</a></li>
+    <li>项目主页：<a href="https://github.com/lettywiterock/StantonLink" rel="noopener">github.com/lettywiterock/StantonLink</a></li>
+  </ul>
+  <p>我们会在收到请求后 15 个工作日内回复。</p>
+
+  <footer>
+    StantonLink 为非官方第三方工具，与 Cloud Imperium Games 无隶属关系。<br>
+    本页面为纯静态页面，不包含 Cookie、统计脚本或任何外部资源。
+  </footer>
+</main>
+</body>
+</html>
