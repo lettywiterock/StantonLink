@@ -39,10 +39,20 @@ export struct ConnectPanel {
     return v;
   }
 
+  /** 频率输入一律夹在 [1, MAX_HZ]，超了当场改成上限，别让用户以为填 60 就真有 60 */
+  private clampHz(): number {
+    const v: number = Number.parseInt(this.hzText, 10);
+    if (isNaN(v) || v <= 0) {
+      return Settings.DEF_HZ;
+    }
+    return v > Settings.MAX_HZ ? Settings.MAX_HZ : v;
+  }
+
   private apply(): void {
     Settings.setPort(this.parsePort());
-    const hz: number = Number.parseInt(this.hzText, 10);
-    Settings.setHz(isNaN(hz) || hz <= 0 ? Settings.DEF_HZ : hz);
+    const hz: number = this.clampHz();
+    Settings.setHz(hz);
+    this.hzText = hz.toString();
     // 第一版只有 WiFi 通道，USB / BLE 的老设置一律归位，免得卡在不可用通道上
     Settings.setKind('wifi');
   }
@@ -194,13 +204,15 @@ export struct ConnectPanel {
               .backgroundColor(Pal.CARD2)
               .borderRadius(8)
               .onChange((v: string) => {
-                this.hzText = v;
+                // 边输边夹：超过上限直接把框里的数字换成上限，顺手把多敲的那位吞掉
+                const n: number = Number.parseInt(v, 10);
+                this.hzText = (!isNaN(n) && n > Settings.MAX_HZ) ? Settings.MAX_HZ.toString() : v;
               })
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-          Text('越高越流畅，画面卡就调低')
+          Text('越高越流畅，画面卡就调低（最高 ' + Settings.MAX_HZ + 'Hz）')
             .fontSize(10)
             .fontColor(Pal.DIM)
             .layoutWeight(2)

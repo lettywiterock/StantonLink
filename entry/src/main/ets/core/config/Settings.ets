@@ -29,6 +29,13 @@ export class Settings {
   static readonly DEF_PORT: number = 28765;
   static readonly DEF_HZ: number = 15;
 
+  /**
+   * 请求频率上限。跟中继 config.json 的 maxHz 对齐：
+   * 中继自己也会 Math.min(want, MAX_HZ)，客户端再高也只是白发请求，
+   * 一个手滑把 15 写成 150 的输入框能直接把家里 WiFi 打满。
+   */
+  static readonly MAX_HZ: number = 20;
+
   /** 老版本用过的端口，只用于识别并迁移，不再参与连接 */
   static readonly LEGACY_PORT: number = 8765;
 
@@ -133,16 +140,22 @@ export class Settings {
     AppStorage.setOrCreate<number>(CfgKey.PORT, v);
   }
 
+  /** 读出来的值一律过一遍上限，老版本存进去的超额值也不会真的发出去 */
   static hz(): number {
     const v: number | undefined = AppStorage.get<number>(CfgKey.HZ);
     if (v === undefined || v <= 0) {
       return Settings.DEF_HZ;
     }
-    return v;
+    return v > Settings.MAX_HZ ? Settings.MAX_HZ : v;
   }
 
+  /** 写入前夹紧到 [1, MAX_HZ] */
   static setHz(v: number): void {
-    AppStorage.setOrCreate<number>(CfgKey.HZ, v);
+    if (isNaN(v) || v <= 0) {
+      AppStorage.setOrCreate<number>(CfgKey.HZ, Settings.DEF_HZ);
+      return;
+    }
+    AppStorage.setOrCreate<number>(CfgKey.HZ, v > Settings.MAX_HZ ? Settings.MAX_HZ : v);
   }
 
   static bleTarget(): string {
