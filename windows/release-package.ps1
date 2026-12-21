@@ -43,7 +43,13 @@ $nmSize = [math]::Round(((Get-ChildItem $nmStage -Recurse -File | Measure-Object
 Write-Output ("[pack] node_modules 裁剪后 " + $nmSize + " MB")
 
 # 5) 脱敏配置（口令留空，由使用者自己填）
-Copy-Item (Join-Path $relay 'config.example.json') (Join-Path $stage 'relaypayload\config.json')
+#    必须写成「无 BOM」的 UTF-8：node 的 JSON.parse 不认 BOM，带 BOM 会直接起不来
+#    （报 SyntaxError: Unexpected token '﻿'）——线上版本踩过这个坑
+$cfgText = Get-Content (Join-Path $relay 'config.example.json') -Raw -Encoding UTF8
+[System.IO.File]::WriteAllText(
+  (Join-Path $stage 'relaypayload\config.json'),
+  $cfgText,
+  (New-Object System.Text.UTF8Encoding($false)))
 
 # 6) proto（LIVE 模式解析遥测用，来自 RSI 官方 SDK 5.0.4）
 Copy-Item (Join-Path $relay 'proto\sc\game\telemetry\v1\*.proto') (Join-Path $stage 'relaypayload\proto')

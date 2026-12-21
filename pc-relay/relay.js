@@ -26,7 +26,31 @@ const path = require('path');
 const WebSocket = require('ws');
 
 const cfgPath = path.join(__dirname, 'config.json');
-const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+
+/**
+ * 读 JSON 配置。
+ * 注意：记事本「另存为 UTF-8」、PowerShell 的 Out-File、部分打包脚本都会写出带 BOM 的文件，
+ * 而 JSON.parse 不认 BOM，会直接抛 "Unexpected token '﻿'" 整个中继起不来。
+ * 所以在解析前统一剥掉 BOM，并给出能看懂的报错。
+ */
+function readJsonConfig(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    console.error('[relay] 读不到配置文件 ' + file + '：' + e.message);
+    process.exit(2);
+  }
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch (e) {
+    console.error('[relay] config.json 不是合法 JSON：' + e.message);
+    console.error('[relay] 常见原因：括号不配对、用了中文引号、末尾多逗号、文件被截断');
+    process.exit(2);
+  }
+}
+
+const cfg = readJsonConfig(cfgPath);
 
 const argv = process.argv.slice(2);
 let mock = cfg.mock;

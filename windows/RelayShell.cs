@@ -901,7 +901,8 @@ class MainForm : Form
             sb.AppendLine("boot=" + (chkBootRelay.Checked ? "1" : "0"));
             sb.AppendLine("autostart=" + (chkAutoStart.Checked ? "1" : "0"));
             sb.AppendLine("proto=" + txtProto.Text.Trim());
-            File.WriteAllText(iniPath, sb.ToString(), Encoding.UTF8);
+            // 无 BOM 的 UTF-8：带 BOM 会让其它工具（含 node 的 JSON.parse）把首字符读成怪字符
+            File.WriteAllText(iniPath, sb.ToString(), new UTF8Encoding(false));
         }
         catch
         {
