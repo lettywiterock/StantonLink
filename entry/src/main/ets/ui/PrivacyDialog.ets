@@ -23,7 +23,7 @@ export struct PrivacyDialog {
     const ctx = getContext(this) as common.UIAbilityContext;
     const want: Want = {
       action: 'ohos.want.action.viewData',
-      uri: 'https://lettywiterock.github.io/StantonLink/privacy.html'
+      uri: 'https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&agreementId=2110502661856970112'
     };
     ctx.startAbility(want).catch(() => {
     });
@@ -61,7 +61,7 @@ export struct PrivacyDialog {
 
             this.section('五、其他',
               '不含广告与第三方 SDK。本应用为非官方第三方工具，与 Cloud Imperium Games 无隶属关系。' +
-              '完整隐私政策：lettywiterock.github.io/StantonLink/privacy.html（点下方查看）')
+              '完整隐私政策由华为应用市场协议服务托管，点下方查看。')
 
             Text('查看完整隐私政策')
               .fontSize(10)
