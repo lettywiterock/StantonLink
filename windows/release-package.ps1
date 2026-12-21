@@ -1,0 +1,93 @@
+﻿$ErrorActionPreference = 'Stop'
+
+# Release 打包：生成可分发的便携版中继 zip（不含任何明文口令）
+$root = 'F:\DevEco\projects\StantonLink'
+$win = Join-Path $root 'windows'
+$relay = Join-Path $root 'pc-relay'
+$out = Join-Path $root 'dist\release'
+$stage = Join-Path $out 'StantonLinkRelay'
+$ver = '1.1.0'
+
+# 1) 编译外壳
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $win 'build-shell.ps1')
+if ($LASTEXITCODE -ne 0) { throw '外壳编译失败' }
+
+# 2) 干净暂存
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path (Join-Path $stage 'relaypayload\proto') | Out-Null
+
+# 3) 外壳
+Copy-Item (Join-Path $win 'StantonLinkRelay.exe') $stage
+
+# 4) 中继运行时（自带 node，目标机无需安装任何东西）
+$node = 'F:\DevEco\DevEco Studio\tools\node\node.exe'
+if (-not (Test-Path $node)) { throw "找不到 node: $node" }
+Copy-Item $node (Join-Path $stage 'relaypayload\node.exe')
+Copy-Item (Join-Path $relay 'relay.js') (Join-Path $stage 'relaypayload')
+Copy-Item (Join-Path $relay 'test-client.js') (Join-Path $stage 'relaypayload')
+Copy-Item (Join-Path $relay 'list_actions.js') (Join-Path $stage 'relaypayload')
+Copy-Item (Join-Path $relay 'package.json') (Join-Path $stage 'relaypayload')
+Copy-Item (Join-Path $relay 'node_modules') (Join-Path $stage 'relaypayload\node_modules') -Recurse
+
+# 5) 脱敏配置（口令留空，由使用者自己填）
+Copy-Item (Join-Path $relay 'config.example.json') (Join-Path $stage 'relaypayload\config.json')
+
+# 6) proto（LIVE 模式解析遥测用，来自 RSI 官方 SDK 5.0.4）
+Copy-Item (Join-Path $relay 'proto\sc\game\telemetry\v1\*.proto') (Join-Path $stage 'relaypayload\proto')
+
+# 7) 说明
+$readme = @'
+StantonLink Relay 1.1.0（便携版）
+==================================
+
+双击 StantonLinkRelay.exe 即可，无需安装、无需装 Node.js。
+手机端是同一套项目的 HarmonyOS App（StantonLink）。
+
+首次使用（三步）
+----------------
+1. 填口令：用记事本打开 relaypayload\config.json，
+   把 "passphrase": "" 填成游戏里显示的那串遥测口令（形如 canal-iris-diamond）。
+   口令每次启动游戏都可能变，变了就要重新填。
+2. 打开 StantonLinkRelay.exe，数据源选 LIVE（没有游戏时选 MOCK 可以离线看界面）。
+3. 把界面上显示的地址（IP + 端口）抄进手机 App 的「设置」，保证手机与电脑在同一个局域网。
+
+如果手机连不上
+--------------
+· 点界面上的「放行防火墙」，UAC 弹窗点"是"。
+· 确认手机和电脑在同一路由器/同一个 WiFi；访客网络、AP 隔离会挡住设备互访。
+· 游戏必须正在运行、且已进入宇宙（菜单里没有遥测数据）。
+
+界面上的四件事
+--------------
+数据源   MOCK 模拟遥测 / LIVE 连真实游戏
+地址     手机端要填的 IP 与端口，点一下即可复制
+防火墙   一键放行入站 8765
+自启     勾选后开机在托盘里跑
+
+原理
+----
+游戏在本机 127.0.0.1:2942 提供 gRPC 遥测，只有本机能连。
+本中继主动连上它，再把数据以 WebSocket 发布到局域网 0.0.0.0:8765/link。
+手机是"连进来"的一方。
+
+目录
+----
+relaypayload\   中继本体（node.exe + relay.js + 依赖），升级时整目录替换即可
+relaypayload\proto\  RSI 官方 SDK 5.0.4 的 api.proto / types.proto，仅用于解析本机遥测
+shell.ini       外壳设置（模式/端口/自启），删掉恢复默认
+'@
+[System.IO.File]::WriteAllText((Join-Path $stage 'README.txt'), $readme, (New-Object System.Text.UTF8Encoding($true)))
+
+# 8) 打包
+$zip = Join-Path $out ('StantonLink-Relay-' + $ver + '-portable.zip')
+if (Test-Path $zip) { Remove-Item $zip -Force }
+Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
+
+$fi = Get-Item $zip
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+$size = [math]::Round($fi.Length / 1MB, 1)
+Write-Output ("ZIP : {0}" -f $zip)
+Write-Output ("SIZE: {0} MB" -f $size)
+Write-Output ("SHA256: {0}" -f $hash)
+[System.IO.File]::WriteAllText(($zip + '.sha256'), ($hash + '  ' + $fi.Name + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+Write-Output 'DONE'
