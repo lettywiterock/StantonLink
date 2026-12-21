@@ -714,9 +714,10 @@ function startGrpc() {
   const protoFile = path.resolve(__dirname, PROTO_PATH);
   if (!fs.existsSync(protoFile)) {
     console.error('[relay] 找不到 proto：' + protoFile);
-    console.error('  · 官方 SDK 下载页可获得 telemetry.proto');
-    console.error('  · 或用 sc_make_proto 从游戏 exe 提取');
-    console.error('  · 也可以先用 npm run mock 验证手机端');
+    console.error('  · 这个路径来自 config.json 的 protoPath，当前值是：' + PROTO_PATH);
+    console.error('  · 解压后应存在 relaypayload\\proto\\sc\\game\\telemetry\\v1\\api.proto');
+    console.error('  · 如果只看到 proto\\api.proto，说明包里的目录结构被打平了，请换回官方 zip');
+    console.error('  · 手头没有 proto 时，可以把数据源切到 MOCK 先用手机端验证链路');
     process.exit(1);
   }
 

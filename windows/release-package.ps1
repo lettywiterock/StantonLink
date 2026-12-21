@@ -52,7 +52,12 @@ $cfgText = Get-Content (Join-Path $relay 'config.example.json') -Raw -Encoding U
   (New-Object System.Text.UTF8Encoding($false)))
 
 # 6) proto（LIVE 模式解析遥测用，来自 RSI 官方 SDK 5.0.4）
-Copy-Item (Join-Path $relay 'proto\sc\game\telemetry\v1\*.proto') (Join-Path $stage 'relaypayload\proto')
+#    必须保留 sc/game/telemetry/v1 这层目录：api.proto 里写的是
+#    import "sc/game/telemetry/v1/types.proto"，压平成 proto\api.proto 会解析失败
+$protoSrc = Join-Path $relay 'proto'
+$protoDst = Join-Path $stage 'relaypayload\proto'
+New-Item -ItemType Directory -Force -Path $protoDst | Out-Null
+Copy-Item (Join-Path $protoSrc '*') $protoDst -Recurse -Force
 
 # 7) 说明
 $readme = @'
