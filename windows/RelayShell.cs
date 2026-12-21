@@ -53,7 +53,6 @@ class MainForm : Form
     private Panel dot;
     private ComboBox cbMode;
     private NumericUpDown numPort;
-    private TextBox txtProto;
     private TextBox txtLog;
     private TextBox txtUrl;
     private TextBox txtPass;
@@ -176,7 +175,7 @@ class MainForm : Form
         cbMode = new ComboBox();
         cbMode.DropDownStyle = ComboBoxStyle.DropDownList;
         cbMode.Items.Add("MOCK 模拟数据（无游戏也能测）");
-        cbMode.Items.Add("LIVE 连接游戏（需 proto）");
+        cbMode.Items.Add("LIVE 连接游戏（需填遥测口令）");
         cbMode.Location = new Point(90, 100);
         cbMode.Width = 300;
         cbMode.BackColor = Color.FromArgb(20, 27, 35);
@@ -193,12 +192,10 @@ class MainForm : Form
         numPort.Width = 1;
         numPort.Height = 1;
 
-        // proto 路径保留默认值但不给用户看：LIVE 模式走包里自带的那份
-        txtProto = new TextBox();
-        txtProto.Text = "proto\\telemetry.proto";
-        txtProto.Visible = false;
-        txtProto.Width = 1;
-        txtProto.Height = 1;
+        // 注意：这里不要再传 --proto。以前外壳硬写了一个 "proto\telemetry.proto"，
+        // 启动时把它当参数塞给 relay.js，直接盖掉了 config.json 里正确的
+        // proto/sc/game/telemetry/v1/api.proto，LIVE 每次都报"找不到 proto"。
+        // proto 路径只认 config.json 一处，别的地方不许再复述。
 
         // 遥测口令：LIVE 模式必须和游戏里 server.game.telemetry 显示的那串一致，
         // 每次开游戏都可能变。让用户开记事本改 config.json 太容易改坏（BOM/引号），
@@ -280,7 +277,6 @@ class MainForm : Form
         Controls.Add(txtLog);
 
         numPort.ValueChanged += (s, e) => UpdateUrlText();
-        cbMode.SelectedIndexChanged += (s, e) => { txtProto.Enabled = (cbMode.SelectedIndex == 1); };
         FormClosing += OnClosing;
     }
 
@@ -384,6 +380,15 @@ class MainForm : Form
             return;
         }
         txtLog.AppendText(line + Environment.NewLine);
+        // 用户最常卡在这里：口令填了但不生效。游戏只会回一句英文 UNAUTHENTICATED，
+        // 直接翻成人话，省得以为是中继坏了。
+        if (line.IndexOf("UNAUTHENTICATED", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            txtLog.AppendText("[shell] 游戏拒绝了口令：这串口令不对或已经过期（每次开游戏都可能换新的）。"
+                + Environment.NewLine
+                + "[shell] 重新到游戏内 Options > Comms, FOIP, VR & Head Tracking 复制 Game Telemetry Passphrase，"
+                + "粘到上面输入框后点「保存并重启」。" + Environment.NewLine);
+        }
     }
 
     private void SetStatus(string text, Color c)
@@ -489,10 +494,6 @@ class MainForm : Form
             AppendLog("[shell] 提醒：LIVE 模式还没填遥测口令，游戏那边会拒绝遥测；填好后点「保存并重启」");
         }
         string args = "\"" + script + "\" " + (mock ? "--mock" : "--live") + " --port=" + ((int)numPort.Value);
-        if (!mock && txtProto.Text.Trim().Length > 0)
-        {
-            args += " \"--proto=" + txtProto.Text.Trim() + "\"";
-        }
 
         ProcessStartInfo psi = new ProcessStartInfo();
         psi.FileName = node;
@@ -953,7 +954,6 @@ class MainForm : Form
     {
         bool mock = true;
         bool boot = true;
-        string proto = "proto\\telemetry.proto";
         try
         {
             if (File.Exists(iniPath))
@@ -966,8 +966,8 @@ class MainForm : Form
                     string v = kv[1].Trim();
                     if (k == "mode") mock = (v == "mock");
                     else if (k == "boot") boot = (v == "1");
-                    else if (k == "proto") proto = v;
-                    // port / autostart 是旧版本留下的键：读走但不理，端口固定、也不做开机自启
+                    // port / autostart / proto 都是旧版本留下的键：读走但不理，
+                    // 端口固定、不做开机自启、proto 只以 config.json 为准
                 }
             }
         }
@@ -977,7 +977,6 @@ class MainForm : Form
         cbMode.SelectedIndex = mock ? 0 : 1;
         numPort.Value = FixedPort;
         chkBootRelay.Checked = boot;
-        txtProto.Text = proto;
         txtPass.Text = ReadPassphrase();
         UpdateUrlText();
     }
@@ -991,7 +990,6 @@ class MainForm : Form
             sb.AppendLine("port=" + ((int)numPort.Value));
             sb.AppendLine("boot=" + (chkBootRelay.Checked ? "1" : "0"));
             sb.AppendLine("autostart=" + (chkAutoStart.Checked ? "1" : "0"));
-            sb.AppendLine("proto=" + txtProto.Text.Trim());
             // 无 BOM 的 UTF-8：带 BOM 会让其它工具（含 node 的 JSON.parse）把首字符读成怪字符
             File.WriteAllText(iniPath, sb.ToString(), new UTF8Encoding(false));
         }
