@@ -24,8 +24,7 @@ $node = 'F:\DevEco\DevEco Studio\tools\node\node.exe'
 if (-not (Test-Path $node)) { throw "找不到 node: $node" }
 Copy-Item $node (Join-Path $stage 'relaypayload\node.exe')
 Copy-Item (Join-Path $relay 'relay.js') (Join-Path $stage 'relaypayload')
-Copy-Item (Join-Path $relay 'test-client.js') (Join-Path $stage 'relaypayload')
-Copy-Item (Join-Path $relay 'list_actions.js') (Join-Path $stage 'relaypayload')
+# 调试用脚本（连中继自测、向游戏列动作）不发给普通用户，省得他们以为是必装件
 Copy-Item (Join-Path $relay 'package.json') (Join-Path $stage 'relaypayload')
 Copy-Item (Join-Path $relay 'node_modules') (Join-Path $stage 'relaypayload\node_modules') -Recurse
 

@@ -194,7 +194,8 @@ wss.on('listening', () => {
     console.log('[relay] 未检测到局域网 IPv4，请检查网络');
   } else {
     for (const ip of ips) {
-      console.log(`[relay] 手机端填： ws://${ip}:${PORT}${WS_PATH}`);
+      // 手机端靠 UDP 自动发现，这里只是让日志能看出"这条网卡上是哪个地址"
+      console.log(`[relay] 监听地址： ws://${ip}:${PORT}${WS_PATH}`);
     }
   }
   startDiscovery();
