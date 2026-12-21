@@ -1,5 +1,6 @@
 import { Settings } from '../core/config/Settings';
 import { telemetry } from '../core/api/TelemetryApiProxy';
+import { LanDiscovery, RelayCandidate } from '../core/transport/LanDiscovery';
 import { Pal } from './theme/Theme';
 
 /**
@@ -23,6 +24,9 @@ export struct ConnectPanel {
   @State panelPick: string = 'auto';
   @State vibrate: boolean = Settings.vibrate();
   @State modePick: string = Settings.modePick();
+  @State scanning: boolean = false;
+  @State scanMsg: string = '';
+  @State candidates: RelayCandidate[] = [];
 
   onClose: () => void = () => {
   };
@@ -56,6 +60,34 @@ export struct ConnectPanel {
     telemetry.stop();
     this.running = false;
     this.stats = telemetry.stats();
+  }
+
+  /** 广播发现：扫到的候选手动点选，不自动连接，避免打断用户当前操作 */
+  private async doScan(): Promise<void> {
+    if (this.scanning) {
+      return;
+    }
+    this.scanning = true;
+    this.candidates = [];
+    this.scanMsg = '正在搜索局域网中的中继…';
+    const list: RelayCandidate[] = await LanDiscovery.scan(this.parsePort(), 2000);
+    this.candidates = list;
+    this.scanning = false;
+    if (list.length === 0) {
+      this.scanMsg = '没找到。确认 PC 上中继已启动（UDP ' + this.parsePort() + '），且防火墙放行';
+    } else if (list.length === 1) {
+      this.pick(list[0]);
+      this.scanMsg = '已找到「' + list[0].name + '」，点下方「连接」';
+    } else {
+      this.scanMsg = '找到 ' + list.length + ' 个，点选一个';
+    }
+  }
+
+  private pick(c: RelayCandidate): void {
+    this.host = c.host;
+    this.portText = c.port.toString();
+    Settings.setHost(c.host);
+    Settings.setPort(c.port);
   }
 
   build() {
@@ -123,6 +155,23 @@ export struct ConnectPanel {
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
+
+            Column() {
+              Text('局域网').fontSize(10).fontColor(Pal.DIM)
+              Text(this.scanning ? '…' : '扫描')
+                .fontSize(12)
+                .fontColor(this.scanning ? Pal.DIM : Pal.SHIP)
+                .textAlign(TextAlign.Center)
+                .height(38)
+                .width(52)
+                .backgroundColor(Pal.CARD2)
+                .borderRadius(8)
+                .border({ width: 1, color: Pal.LINE })
+                .onClick(() => {
+                  this.doScan();
+                })
+            }
+            .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
         } else {
@@ -139,6 +188,45 @@ export struct ConnectPanel {
           }
           .alignItems(HorizontalAlign.Start)
           .width('100%')
+        }
+
+        if (this.kind === 'wifi' && (this.scanMsg.length > 0 || this.candidates.length > 0)) {
+          Column({ space: 4 }) {
+            if (this.scanMsg.length > 0) {
+              Text(this.scanMsg)
+                .fontSize(9)
+                .fontColor(this.candidates.length > 0 ? Pal.DIM : Pal.WARN)
+                .width('100%')
+            }
+            ForEach(this.candidates, (c: RelayCandidate) => {
+              Row({ space: 6 }) {
+                Text(c.name)
+                  .fontSize(11)
+                  .fontColor(Pal.TEXT)
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(c.host + ':' + c.port)
+                  .fontSize(10)
+                  .fontColor(this.host === c.host ? Pal.SHIP : Pal.DIM)
+                Text(c.mode === 'mock' ? '模拟' : '实战')
+                  .fontSize(9)
+                  .fontColor(c.mode === 'mock' ? Pal.WARN : Pal.OK)
+              }
+              .width('100%')
+              .height(28)
+              .padding({ left: 8, right: 8 })
+              .backgroundColor(this.host === c.host ? Pal.CARD : 'transparent')
+              .borderRadius(6)
+              .onClick(() => {
+                this.pick(c);
+              })
+            }, (c: RelayCandidate) => c.host + ':' + c.port)
+          }
+          .width('100%')
+          .padding(6)
+          .backgroundColor(Pal.CARD2)
+          .borderRadius(8)
         }
 
         if (this.kind === 'usb') {

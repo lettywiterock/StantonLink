@@ -5,6 +5,9 @@ import { NormalMode } from '../ui/normal/NormalMode';
 import { ControlPanel } from '../ui/ship/ControlPanel';
 import { Pal } from '../ui/theme/Theme';
 import { Settings } from '../core/config/Settings';
+import { LanDiscovery, RelayCandidate } from '../core/transport/LanDiscovery';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { PrivacyDialog } from '../ui/PrivacyDialog';
 
 /**
  * 应用入口。
@@ -25,6 +28,8 @@ struct Index {
   @StorageProp('ui.safeR') safeR: number = 0;
   @StorageProp('ui.safeB') safeB: number = 0;
   @State showConnect: boolean = false;
+  /** 隐私政策是否已同意（应用市场要求首次启动必须明示并取得同意） */
+  @StorageProp('cfg.privacyOk') privacyOk: boolean = false;
   /** 上一次的中继形态，用来识别"真的上船/下船"还是同状态的重复帧 */
   private lastMode: number = 0;
 
@@ -36,7 +41,33 @@ struct Index {
     } else if (mk === '1') {
       AppStorage.setOrCreate<number>('ui.modeLocal', 1);
     }
-    telemetry.start();
+    // 未同意隐私政策前不联网、不采集（应用市场合规要求）
+    if (Settings.privacyOk()) {
+      telemetry.start();
+      this.autoDiscover();
+    }
+  }
+
+  /**
+   * 首次使用（地址还是示例值）时广播找一次中继，省掉手输 IP。
+   * 用户配过地址就不再打扰；扫到多个只取第一个，其余在设置页可选。
+   */
+  private async autoDiscover(): Promise<void> {
+    if (Settings.kind() !== 'wifi' || Settings.host() !== Settings.DEF_HOST) {
+      return;
+    }
+    const list: RelayCandidate[] = await LanDiscovery.scan(Settings.port(), 2000);
+    if (list.length === 0) {
+      return;
+    }
+    Settings.setHost(list[0].host);
+    Settings.setPort(list[0].port);
+    AppStorage.setOrCreate<string>('ui.event', '已自动发现中继 ' + list[0].host);
+    hilog.info(0x0001, 'SL-Index', 'auto discovered %{public}s:%{public}d', list[0].host, list[0].port);
+    if (telemetry.isRunning()) {
+      telemetry.stop();
+      telemetry.start();
+    }
   }
 
   aboutToDisappear(): void {
@@ -116,6 +147,17 @@ struct Index {
         ConnectPanel({
           onClose: () => {
             this.showConnect = false;
+          }
+        })
+      }
+
+      if (!this.privacyOk) {
+        PrivacyDialog({
+          onAgree: () => {
+            Settings.setPrivacyOk(true);
+            // 同意后才开始联网与自动发现
+            telemetry.start();
+            this.autoDiscover();
           }
         })
       }
