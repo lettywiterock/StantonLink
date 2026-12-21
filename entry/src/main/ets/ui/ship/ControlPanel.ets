@@ -61,6 +61,8 @@ export struct ControlPanel {
   @StorageProp('ui.s.hp') hullHp: number = 0;
   @StorageProp('ui.s.hFuel') hFuel: number = 0;
   @StorageProp('ui.s.master') master: number = 0;
+  /** 量子只关心开/关：3 对准中、4 航行中都算开 */
+  @StorageProp('ui.s.qt') qt: number = 0;
   @StorageProp('ui.a.pwr') aPwr: number = 0;
   @StorageProp('ui.a.wpn') aWpn: number = 0;
   @StorageProp('ui.a.thr') aThr: number = 0;
@@ -143,29 +145,22 @@ export struct ControlPanel {
   private sentPw: string = '';
   private holdFired: boolean = false;
 
-  /** 官方实测动作名 */
-  /** 官方实测：扫描/ping 的动作名是 v_invoke_ping；
-   *  v_scanning_trigger_scan 虽然存在，但当前模式一律回 MAP_INACTIVE（动作当前不可用）。 */
+  /** PING：1.5 秒一次，冷却期间再点无效；pingFill 只用来画按钮上的盈满条 */
+  @State pingFill: number = 0;
+  private pingAt: number = 0;
+  private pingTimer: number = -1;
+  private static readonly PING_CD: number = 1500;
+
+  /** 官方实测动作名：扫描/ping 就是 v_invoke_ping */
   private readonly SCAN_ACT: string = 'v_invoke_ping';
 
   @StorageProp('ui.ackAction') @Watch('onAck') ackAction: string = '';
 
-  /** 回执回来：只有扫描那条成功了才播波纹 + 震一下 */
+  /**
+   * 回执这里不再播波纹：波纹已经由 firePing 在点下去那一刻放出去了，
+   * 再放一次会把动画拽回去重来。
+   */
   private onAck(): void {
-    const v: string = this.ackAction;
-    if (v.length === 0) {
-      return;
-    }
-    const cut: number = v.indexOf('|');
-    const act: string = cut > 0 ? v.substring(0, cut) : v;
-    const ts: number = cut > 0 ? Number(v.substring(cut + 1)) : 0;
-    if (act !== this.SCAN_ACT && act !== 'scan.ping') {
-      return;
-    }
-    if (ts > 0 && Date.now() - ts > 1500) {
-      return;
-    }
-    this.playScan();
   }
 
   /** 长按生效的统一反馈：短震一下，设置里可关 */
@@ -181,12 +176,12 @@ export struct ControlPanel {
     }
   }
 
-  /** 扫描生效后：全屏波纹 + 震动（设置里可关） */
+  /** PING 生效后：全屏水波纹 + 震动（设置里可关）。按钮和长按三角中心共用这一套。 */
   private playScan(): void {
     this.scanStart = Date.now();
-    this.flash = '扫描回波 · 已触发';
+    this.flash = 'PING 回波 · 已触发';
     setTimeout(() => {
-      if (this.flash.indexOf('扫描') >= 0) {
+      if (this.flash.indexOf('PING') >= 0) {
         this.flash = '';
       }
     }, 2200);
@@ -479,11 +474,9 @@ export struct ControlPanel {
       return '锁定';
     } else if (id === 'v_invoke_ping' || id === 'v_scanning_trigger_scan' || id === 'scan.ping') {
       // 遥测不提供扫描半径，这里不再编一个假距离
-      return '长按';
+      return this.pingFill > 0 ? '回波中' : '声呐';
     } else if (id === 'v_atc_request') {
       return '呼叫';
-    } else if (id === 'v_toggle_qdrive_engagement') {
-      return '跃迁';
     } else if (id === 'v_power_toggle_thrusters') {
       return this.onOff(id, this.pwEng, '运转', '停机');
     } else if (id === 'v_set_mining_mode') {
@@ -498,7 +491,7 @@ export struct ControlPanel {
     return '切换';
   }
 
-  /** 这些是布尔开关，点下去就能预判下一态；呼叫、变形、量子不预判 */
+  /** 这些是布尔开关，点下去就能预判下一态；呼叫、变形、ping 不预判 */
   private canPend(id: string): boolean {
     // 注意：这一串 || 不能断在行尾漏掉，否则 JS 会在换行处自动补分号，
     // 后半段比较变成一条废语句，起落架/引擎/采矿就永远没有预判反馈。
@@ -1244,8 +1237,44 @@ export struct ControlPanel {
 
   private fireScan(): void {
     this.holdFired = true;
+    this.firePing();
+  }
+
+  /**
+   * PING 只发一次、1.5 秒内不许重复：游戏那边一次声呐本来就要回波时间，
+   * 连点只会打爆链路，所以这里用本地冷却卡住。
+   */
+  private firePing(): void {
+    const now: number = Date.now();
+    if (now - this.pingAt < ControlPanel.PING_CD) {
+      const left: number = (ControlPanel.PING_CD - (now - this.pingAt)) / 1000;
+      this.flash = 'PING 冷却 ' + left.toFixed(1) + 's';
+      return;
+    }
+    this.pingAt = now;
     this.onCmd(this.SCAN_ACT, 0);
-    this.flash = '扫描指令已发 · 等回执';
+    // 水波纹不等回执：点下去立刻有反馈（长按三角中心走的也是这里）
+    this.playScan();
+    this.startPingFill();
+  }
+
+  /** 点击后的盈满：0 → 1 走完整个冷却，条满即归零，正好表示可以再点 */
+  private startPingFill(): void {
+    if (this.pingTimer >= 0) {
+      clearInterval(this.pingTimer);
+    }
+    const t0: number = Date.now();
+    this.pingFill = 0.001;
+    this.pingTimer = setInterval(() => {
+      const p: number = (Date.now() - t0) / ControlPanel.PING_CD;
+      if (p >= 1) {
+        this.pingFill = 0;
+        clearInterval(this.pingTimer);
+        this.pingTimer = -1;
+      } else {
+        this.pingFill = p;
+      }
+    }, 40);
   }
 
 
@@ -1319,7 +1348,20 @@ export struct ControlPanel {
 
   @Builder
   shellTile(t: TileDef, w: number, h: number, kind: number) {
-    Column() {
+    Stack({ alignContent: Alignment.BottomStart }) {
+      // 底板：原来的卡片底色挪到这一层
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.activeOf(t.id) ? '#12212C' : '#07090B')
+      // PING 的盈满条：点一下从底部长上来，1.5 秒铺满即消失
+      if (t.id === this.SCAN_ACT && this.pingFill > 0) {
+        Column()
+          .width('100%')
+          .height((this.pingFill * 100) + '%')
+          .backgroundColor('#2E39D3FF')
+      }
+      Column() {
       Row() {
         Column()
           .width(4)
@@ -1360,12 +1402,14 @@ export struct ControlPanel {
         .backgroundColor(this.activeOf(t.id) ? Pal.SHIP : Pal.LINE)
         .margin({ top: 5 })
     }
-    .width(w)
-    .height(h)
+    .width('100%')
+    .height('100%')
     .padding({ left: 9 + (kind === 2 || kind === 4 ? this.tilePad(kind) : 0),
       right: 8 + (kind === 1 || kind === 3 ? this.tilePad(kind) : 0),
       top: 6, bottom: 6 })
-    .backgroundColor(this.activeOf(t.id) ? '#12212C' : '#07090B')
+    }
+    .width(w)
+    .height(h)
     .border({ width: this.activeOf(t.id) ? 1 : 0.5,
       color: this.activeOf(t.id) ? Pal.SHIP : '#2A3238' })
     .shadow(this.activeOf(t.id) ?
@@ -1378,6 +1422,11 @@ export struct ControlPanel {
     .onClick(() => {
       if (this.lampLong) {
         this.lampLong = false;
+        return;
+      }
+      // PING 自带 1.5 秒冷却，走单独入口，不进通用开关流程
+      if (t.id === this.SCAN_ACT) {
+        this.firePing();
         return;
       }
       if (t.hold === 0) {

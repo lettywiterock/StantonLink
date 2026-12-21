@@ -40,7 +40,7 @@ export class Catalog {
     ],
     right: [
       { id: 'v_power_toggle', label: '主电源', en: 'MASTER PWR', hold: 0, spark: 'fuel' },
-      { id: 'v_toggle_qdrive_engagement', label: '量子', en: 'QUANTUM', hold: 0, spark: '' },
+      { id: 'v_invoke_ping', label: 'PING', en: 'PING', hold: 0, spark: '' },
       { id: 'v_lights', label: '船灯', en: 'LIGHTS', hold: 0, spark: '' },
       { id: 'v_set_mining_mode', label: '矿头', en: 'MINING MODE', hold: 0, spark: '' }
     ]

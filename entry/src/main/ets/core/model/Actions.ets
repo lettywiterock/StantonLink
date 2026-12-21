@@ -17,6 +17,8 @@ export class Actions {
   /** 5.0 的清单里已经没有 stealth 主模式，只剩 NAV / SCM 和"循环" */
   static readonly MASTER_CYCLE: string = 'v_master_mode_cycle';
   static readonly QT_SPOOL: string = 'v_toggle_qdrive_engagement';
+  /** 声呐 ping：官方 5.0 里唯一真正下发的扫描动作名 */
+  static readonly PING: string = 'v_invoke_ping';
   /**
    * 官方没有"量子校准"这个动作：对准是按住量子键后由飞船自己推进的，
    * 所以目标那块只做展示，空串表示不可下发。

@@ -49,6 +49,17 @@ export struct ShipMode {
   onCmd: (action: string, arg: number) => void = () => {
   };
 
+  /** PING 走这里：1.5 秒一次，连点直接丢掉，别把链路打爆 */
+  private pingAt: number = 0;
+  private onPing: (action: string, arg: number) => void = (action: string, arg: number) => {
+    const now: number = Date.now();
+    if (now - this.pingAt < 1500) {
+      return;
+    }
+    this.pingAt = now;
+    this.onCmd(action, arg);
+  };
+
   private deployed(v: number): boolean {
     return v === 2 || v === 3;
   }
@@ -242,9 +253,9 @@ export struct ShipMode {
 
           Row({ space: 8 }) {
             ActionTile({
-              label: '量子', sub: this.qtText(this.qt),
-              active: this.qt === 3 || this.qt === 4, accent: Pal.SHIP,
-              action: Actions.QT_SPOOL, onTap: this.onCmd
+              label: 'PING', sub: '声呐',
+              active: false, accent: Pal.SHIP,
+              action: Actions.PING, onTap: this.onPing
             })
             ActionTile({
               label: '目标', sub: this.qtDest, active: false,
