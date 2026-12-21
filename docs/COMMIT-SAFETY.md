@@ -37,7 +37,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/precommit-scan.ps1
 git commit -m "..."
 ```
 
-扫描覆盖：凭据关键字、私钥头、各类 token、硬编码 IP、邮箱、手机号、危险文件名。
+扫描覆盖：凭据关键字、私钥头、各类 token、硬编码 IP、邮箱、手机号、危险文件名，以及
+`build-profile.json5` 里的本机签名 material（`storeFile` / `certpath` / `storePassword` / `keyPassword`）——
+发布签名只留在本机，DevEco 填完 Signing Configs 后提交前必须把 `signingConfigs` 还原成 `[]`。
 
 **未经扫描不得提交**，也不得用下列方式绕过：
 `--no-verify`、`-n`、临时修改或删除 `.gitignore`、把敏感内容 base64/分段/改名后提交。

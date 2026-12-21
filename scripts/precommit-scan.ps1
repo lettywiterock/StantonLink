@@ -30,6 +30,8 @@ $rules = @(
     @{ Name = 'PRIVATE_KEY'; Regex = '-----BEGIN [A-Z ]*PRIVATE KEY-----' },
     @{ Name = 'TOKEN';       Regex = 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}' },
     @{ Name = 'SECRET_VALUE'; Regex = '(?i)(passphrase|password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token)\s*[:=]\s*["''][^"'']{4,}["'']' },
+    # 本机发布签名的 material（p12/p7b/cer 路径与口令）：仓库是 Public，这类东西只留在本机
+    @{ Name = 'SIGNING_MATERIAL'; Regex = '(?i)"(certpath|storeFile|storePassword|keyPassword)"\s*:\s*"[^"]{2,}"' },
     @{ Name = 'IP_ADDRESS';  Regex = '(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])' },
     @{ Name = 'EMAIL';       Regex = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' },
     @{ Name = 'PHONE_CN';    Regex = '(?<!\d)1[3-9]\d{9}(?!\d)' }
