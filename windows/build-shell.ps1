@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $src = 'F:\DevEco\projects\StantonLink\windows\RelayShell.cs'
 $out = 'F:\DevEco\projects\StantonLink\windows\StantonLinkRelay.exe'
@@ -11,6 +11,7 @@ $args = @(
     '/target:winexe',
     '/optimize+',
     ('/out:' + $out),
+    '/win32icon:F:\DevEco\projects\StantonLink\windows\app.ico',
     '/r:System.dll',
     '/r:System.Core.dll',
     '/r:System.Drawing.dll',

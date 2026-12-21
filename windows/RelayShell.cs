@@ -59,6 +59,9 @@ class MainForm : Form
 
     private Process proc;
     private bool running;
+    // exiting=true 才会真正关闭窗口；否则点 X 只收进托盘
+    private bool exiting;
+    private bool trayHintShown;
 
     public MainForm(bool startHidden)
     {
@@ -71,9 +74,27 @@ class MainForm : Form
         iniPath = Path.Combine(baseDir, "shell.ini");
 
         Text = "StantonLink Relay";
+        // 窗口/任务栏/托盘统一用 exe 内嵌图标（build-shell.ps1 通过 /win32icon 打进 exe）
+        try
+        {
+            this.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        }
+        catch
+        {
+        }
         ClientSize = new Size(660, 640);
         MinimumSize = new Size(660, 640);
-        StartPosition = FormStartPosition.CenterScreen;
+        // 固定贴在屏幕左上，避免居中后被别的窗口整块遮住（用户找不到程序是这个原因）
+        StartPosition = FormStartPosition.Manual;
+        try
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(wa.Left + 48, wa.Top + 48);
+        }
+        catch
+        {
+            Location = new Point(48, 48);
+        }
         BackColor = Color.FromArgb(5, 7, 10);
         ForeColor = Color.FromArgb(215, 227, 238);
         Font = new Font("Microsoft YaHei UI", 9f);
@@ -233,6 +254,10 @@ class MainForm : Form
         chkAutoStart.CheckedChanged += (s, e) => ApplyAutoStart();
         Controls.Add(chkAutoStart);
 
+        // 便携版没有安装过程，给一个一键在桌面放图标的入口，免得用户下次找不到程序
+        Button btnShortcut = MkButton("放到桌面", 486, 240, 110, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => MakeShortcut());
+        Controls.Add(btnShortcut);
+
         Label llog = new Label();
         llog.Text = "中继日志";
         llog.ForeColor = Color.FromArgb(107, 124, 143);
@@ -275,7 +300,14 @@ class MainForm : Form
     private void BuildTray()
     {
         trayIcon = new NotifyIcon();
-        trayIcon.Icon = SystemIcons.Application;
+        try
+        {
+            trayIcon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        }
+        catch
+        {
+            trayIcon.Icon = SystemIcons.Application;
+        }
         trayIcon.Text = "StantonLink Relay";
         trayIcon.Visible = true;
 
@@ -284,9 +316,15 @@ class MainForm : Form
         menu.Items.Add("启动中继", null, (s, e) => StartRelay(true));
         menu.Items.Add("停止中继", null, (s, e) => StopRelay());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("退出", null, (s, e) => { trayIcon.Visible = false; Application.Exit(); });
+        menu.Items.Add("退出", null, (s, e) =>
+        {
+            exiting = true;
+            trayIcon.Visible = false;
+            Application.Exit();
+        });
         trayIcon.ContextMenuStrip = menu;
         trayIcon.DoubleClick += (s, e) => Restore();
+        UpdateTrayText("已停止");
     }
 
     private void Restore()
@@ -295,6 +333,43 @@ class MainForm : Form
         WindowState = FormWindowState.Normal;
         Show();
         Activate();
+    }
+
+    /** 点 X 之后的状态：窗口收起来，但托盘图标留着，随时能右键退出 */
+    private void HideToTray()
+    {
+        Hide();
+        ShowInTaskbar = false;
+        if (trayHintShown)
+        {
+            return;
+        }
+        trayHintShown = true;
+        try
+        {
+            trayIcon.ShowBalloonTip(5000, "StantonLink Relay",
+                "程序已收进托盘，中继仍在运行。" + Environment.NewLine +
+                "右键托盘图标可以「打开面板 / 停止中继 / 退出」。",
+                ToolTipIcon.Info);
+        }
+        catch
+        {
+        }
+    }
+
+    /** 托盘悬停文字跟随状态，避免用户在一堆图标里找不到它 */
+    private void UpdateTrayText(string status)
+    {
+        if (trayIcon == null)
+        {
+            return;
+        }
+        string t = "StantonLink Relay · " + status;
+        if (t.Length > 60)
+        {
+            t = t.Substring(0, 60);
+        }
+        trayIcon.Text = t;
     }
 
     // ---------------------------------------------------------------- 中继进程
@@ -320,6 +395,9 @@ class MainForm : Form
         lblStatus.Text = text;
         lblStatus.ForeColor = c;
         dot.BackColor = c;
+        // 标题栏与托盘提示同步，窗口收进托盘后也能一眼看出中继状态
+        Text = "StantonLink Relay · " + text;
+        UpdateTrayText(text);
     }
 
     private void StartRelay(bool interactive)
@@ -353,16 +431,45 @@ class MainForm : Form
         int portNo = (int)numPort.Value;
         if (PortIsListening(portNo))
         {
-            // 端口已被别的实例占着，再拉一个 node 只会 EADDRINUSE 秒退，先说清楚
+            // 端口已被占着，多半是之前命令行跑的裸 node（没有窗口、用户关不掉）
+            int ownerPid = FindPortOwnerPid(portNo);
+            string ownerName = ownerPid > 0 ? SafeProcessName(ownerPid) : "未知";
+            string ownerDesc = ownerPid > 0 ? ("PID " + ownerPid + " · " + ownerName) : "无法识别";
             SetStatus("端口被占用", Color.FromArgb(245, 197, 66));
-            AppendLog("[shell] 端口 " + portNo + " 已有程序在监听，可能已经有一个中继在运行");
+            AppendLog("[shell] 端口 " + portNo + " 已被占用（" + ownerDesc + "）");
             if (interactive)
             {
-                MessageBox.Show("端口 " + portNo + " 已被占用，可能已经有一个中继在运行。" + Environment.NewLine + Environment.NewLine +
-                    "先关掉旧的中继（或托盘里右键退出），或者换一个端口再启动。",
-                    "StantonLink Relay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                bool isNode = ownerName.ToLowerInvariant() == "node";
+                string msg = "端口 " + portNo + " 已被占用：" + ownerDesc + Environment.NewLine + Environment.NewLine +
+                    (isNode
+                        ? "这通常是一个还在后台运行的中继进程（没有窗口，任务管理器里才看得到）。" + Environment.NewLine +
+                          "要让本程序接管，需要先结束它。"
+                        : "占用者不是中继进程，请手动处理或换一个端口。");
+                if (!isNode)
+                {
+                    MessageBox.Show(msg, "StantonLink Relay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                DialogResult ask = MessageBox.Show(msg + Environment.NewLine + Environment.NewLine +
+                    "现在结束 PID " + ownerPid + " 并启动本程序？", "StantonLink Relay",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (ask != DialogResult.Yes)
+                {
+                    return;
+                }
+                if (!KillProcess(ownerPid))
+                {
+                    AppendLog("[shell] 结束进程失败，可能权限不足或进程已退出");
+                    SetStatus("结束失败", Color.FromArgb(255, 92, 92));
+                    return;
+                }
+                AppendLog("[shell] 已结束旧中继 PID " + ownerPid);
+                System.Threading.Thread.Sleep(500);
             }
-            return;
+            else
+            {
+                return;
+            }
         }
 
         string node = Path.Combine(payloadDir, "node.exe");
@@ -511,6 +618,75 @@ class MainForm : Form
         }
     }
 
+    /** 用 netstat 找占用端口的 PID；找不到返回 -1 */
+    private static int FindPortOwnerPid(int port)
+    {
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo("netstat", "-ano");
+            psi.RedirectStandardOutput = true;
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            using (Process p = Process.Start(psi))
+            {
+                string outp = p.StandardOutput.ReadToEnd();
+                p.WaitForExit(2500);
+                string needle = ":" + port + " ";
+                foreach (string line in outp.Split('\n'))
+                {
+                    if (line.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    if (line.IndexOf(needle, StringComparison.Ordinal) < 0)
+                    {
+                        continue;
+                    }
+                    string[] parts = line.Trim().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length >= 5)
+                    {
+                        int pid;
+                        if (int.TryParse(parts[parts.Length - 1], out pid))
+                        {
+                            return pid;
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+        return -1;
+    }
+
+    private static string SafeProcessName(int pid)
+    {
+        try
+        {
+            return Process.GetProcessById(pid).ProcessName;
+        }
+        catch
+        {
+            return "?";
+        }
+    }
+
+    private static bool KillProcess(int pid)
+    {
+        try
+        {
+            Process p = Process.GetProcessById(pid);
+            p.Kill();
+            p.WaitForExit(3000);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private void CopyUrl()
     {
         try
@@ -562,15 +738,93 @@ class MainForm : Form
         }
     }
 
+    /** 在桌面创建带图标的快捷方式（便携版没有安装程序，靠这个让用户下次好找） */
+    private void MakeShortcut()
+    {
+        try
+        {
+            string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string lnk = Path.Combine(desk, "StantonLink Relay.lnk");
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null)
+            {
+                AppendLog("[shell] 创建快捷方式失败：系统缺少 WScript.Shell");
+                return;
+            }
+            object shell = Activator.CreateInstance(shellType);
+            object sc = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
+                null, shell, new object[] { lnk });
+            Type scType = sc.GetType();
+            scType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, sc,
+                new object[] { Application.ExecutablePath });
+            scType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, sc,
+                new object[] { baseDir });
+            scType.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, sc,
+                new object[] { Application.ExecutablePath + ",0" });
+            scType.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, sc,
+                new object[] { "StantonLink 中继 · 星际公民遥测到局域网" });
+            scType.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, sc, new object[0]);
+            AppendLog("[shell] 已在桌面创建快捷方式");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("[shell] 创建快捷方式失败：" + ex.Message);
+        }
+    }
+
     private void UpdateUrlText()
     {
         int port = (int)numPort.Value;
         txtUrl.Text = "ws://" + PrimaryIp() + ":" + port + "/link";
     }
 
+    /** 虚拟网卡（Hyper-V/WSL/Docker/VMware 等）不是手机能连到的地址，必须跳过 */
+    private static bool IsVirtualNic(string text)
+    {
+        string t = text.ToLowerInvariant();
+        string[] bad = new string[]
+        {
+            "vethernet", "hyper-v", "wsl", "docker", "virtualbox", "vmware",
+            "vmnet", "tailscale", "zerotier", "tap-", "tun", "npcap", "loopback"
+        };
+        foreach (string b in bad)
+        {
+            if (t.IndexOf(b, StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 私有网段打分：192.168 > 10 > 172.16-31 > 其它 */
+    private static int IpScore(string ip)
+    {
+        if (ip.StartsWith("192.168."))
+        {
+            return 30;
+        }
+        if (ip.StartsWith("10."))
+        {
+            return 20;
+        }
+        if (ip.StartsWith("172."))
+        {
+            string[] p = ip.Split('.');
+            int second;
+            if (p.Length > 1 && int.TryParse(p[1], out second) && second >= 16 && second <= 31)
+            {
+                return 10;
+            }
+            return 5;
+        }
+        return 1;
+    }
+
     private static string PrimaryIp()
     {
         string best = null;
+        int bestScore = -1;
         try
         {
             foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
@@ -578,15 +832,17 @@ class MainForm : Form
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
                 if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                 if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                if (IsVirtualNic(ni.Name + " " + ni.Description)) continue;
                 foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                     string ip = ua.Address.ToString();
                     if (ip.StartsWith("169.254.")) continue;
-                    if (best == null) best = ip;
-                    if (ip.StartsWith("192.168.") || ip.StartsWith("10.") || ip.StartsWith("172."))
+                    int score = IpScore(ip);
+                    if (score > bestScore)
                     {
-                        return ip;
+                        bestScore = score;
+                        best = ip;
                     }
                 }
             }
@@ -679,15 +935,15 @@ class MainForm : Form
     private void OnClosing(object sender, FormClosingEventArgs e)
     {
         SaveIni();
+        if (!exiting)
+        {
+            // 点 X 只收进托盘：这样中继永远有一个看得见的入口，不会留下"找不到的 node"
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
         if (running)
         {
-            DialogResult r = MessageBox.Show("中继还在运行，退出会一并停止。确定退出？",
-                "StantonLink Relay", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (r != DialogResult.Yes)
-            {
-                e.Cancel = true;
-                return;
-            }
             StopRelay();
         }
         if (trayIcon != null)

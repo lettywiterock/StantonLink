@@ -29,6 +29,19 @@ Copy-Item (Join-Path $relay 'list_actions.js') (Join-Path $stage 'relaypayload')
 Copy-Item (Join-Path $relay 'package.json') (Join-Path $stage 'relaypayload')
 Copy-Item (Join-Path $relay 'node_modules') (Join-Path $stage 'relaypayload\node_modules') -Recurse
 
+# 4.1) 裁剪运行时不需要的东西：类型声明、sourcemap、文档、纯 CLI 依赖
+#      这些不参与 require，删掉能省几 MB；删错会启动即崩，所以只碰明确无用的类别
+$nmStage = Join-Path $stage 'relaypayload\node_modules'
+foreach ($p in @('@types')) {
+  $d = Join-Path $nmStage $p
+  if (Test-Path $d) { Remove-Item $d -Recurse -Force }
+}
+Get-ChildItem $nmStage -Recurse -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.Extension -in '.map', '.md', '.txt', '.markdown' -or $_.Name -like '*.d.ts' } |
+  Remove-Item -Force -ErrorAction SilentlyContinue
+$nmSize = [math]::Round(((Get-ChildItem $nmStage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+Write-Output ("[pack] node_modules 裁剪后 " + $nmSize + " MB")
+
 # 5) 脱敏配置（口令留空，由使用者自己填）
 Copy-Item (Join-Path $relay 'config.example.json') (Join-Path $stage 'relaypayload\config.json')
 
@@ -63,6 +76,16 @@ StantonLink Relay 1.1.0（便携版）
 地址     手机端要填的 IP 与端口，点一下即可复制
 防火墙   一键放行入站 8765
 自启     勾选后开机在托盘里跑
+
+程序在哪、怎么关（容易困惑的地方）
+----------------------------------
+· 窗口固定出现在屏幕左上角。启动后如果被别的窗口挡住，
+  点任务栏的 StantonLink Relay，或点右下角托盘图标把它叫出来。
+· 点窗口右上角的 X 不是退出，是收进托盘（右下角小图标），中继继续运行。
+  想找回来：双击托盘图标。想真正退出：右键托盘图标 → 退出。
+· 便携版没有安装过程，怕下次找不到就点界面上的「放到桌面」，
+  会在桌面放一个带图标的快捷方式。
+· 只有开着这个程序中继才在跑；关掉程序，手机就断开了。
 
 原理
 ----
