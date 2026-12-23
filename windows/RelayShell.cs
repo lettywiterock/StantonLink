@@ -61,6 +61,7 @@ class MainForm : Form
     private Button btnStop;
     private Button btnCopy;
     private Button btnFirewall;
+    private Button btnOpenWeb;
     private Button btnFolder;
     private CheckBox chkAutoStart;
     private CheckBox chkBootRelay;
@@ -228,6 +229,11 @@ class MainForm : Form
         btnFirewall = MkButton("放行防火墙", 234, 178, 124, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => AllowFirewall());
         Controls.Add(btnFirewall);
 
+        // 一键在浏览器打开网页面板。地址用局域网 IP，所以它同时是一步"手机能不能连"的预检：
+        // 这台机器上用局域网地址都打不开，手机就更别想。
+        btnOpenWeb = MkButton("打开网页", 366, 178, 110, Color.FromArgb(20, 27, 35), Color.FromArgb(57, 211, 255), (s, e) => OpenWeb());
+        Controls.Add(btnOpenWeb);
+
         chkBootRelay = new CheckBox();
         chkBootRelay.Text = "打开程序就自动开中继";
         chkBootRelay.ForeColor = Color.FromArgb(107, 124, 143);
@@ -247,7 +253,7 @@ class MainForm : Form
         txtUrl.Visible = false;
         txtUrl.Width = 1;
         txtUrl.Height = 1;
-        txtUrl.Text = "ws://" + PrimaryIp() + ":" + FixedPort + "/link";
+        txtUrl.Text = "http://" + PrimaryIp() + ":" + FixedPort + "/";
 
         btnCopy = MkButton("复制", 0, 0, 1, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => CopyUrl());
         btnCopy.Visible = false;
@@ -705,6 +711,43 @@ class MainForm : Form
         }
     }
 
+    // 点一下把网页面板丢进默认浏览器
+    private void OpenWeb()
+    {
+        int port = (int)numPort.Value;
+        string url = "http://" + PrimaryIp() + ":" + port + "/";
+        if (proc == null || proc.HasExited)
+        {
+            AppendLog("[shell] 中继没在运行，先点「启动中继」");
+            MessageBox.Show("中继还没启动。\n\n先点「启动中继」，等状态变成运行中，再点「打开网页」。",
+                "StantonLink", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(url);
+            psi.UseShellExecute = true;
+            Process.Start(psi);
+            AppendLog("[shell] 已在浏览器打开：" + url);
+            AppendLog("[shell] 手机连同一 WiFi，浏览器输这个地址即可");
+            try
+            {
+                // 顺手把地址放进剪贴板：粘到微信/QQ 发给手机，省得手抄一串 IP
+                Clipboard.SetText(url);
+                AppendLog("[shell] 地址已复制到剪贴板，可直接粘给手机");
+            }
+            catch
+            {
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog("[shell] 打开浏览器失败：" + ex.Message);
+            MessageBox.Show("打不开默认浏览器，请把这行手动输进浏览器：\n\n" + url,
+                "StantonLink", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+    }
+
     private void AllowFirewall()
     {
         int port = (int)numPort.Value;
@@ -870,7 +913,7 @@ class MainForm : Form
     private void UpdateUrlText()
     {
         int port = (int)numPort.Value;
-        txtUrl.Text = "ws://" + PrimaryIp() + ":" + port + "/link";
+        txtUrl.Text = "http://" + PrimaryIp() + ":" + port + "/";
     }
 
     /** 虚拟网卡（Hyper-V/WSL/Docker/VMware 等）不是手机能连到的地址，必须跳过 */
