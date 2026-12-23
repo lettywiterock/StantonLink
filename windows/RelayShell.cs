@@ -1009,6 +1009,13 @@ class MainForm : Form
                     c.Ip = ip;
                     c.Nic = ni.Name;
                     c.Score = IpScore(ip);
+                    // Windows 热点 / Wi-Fi Direct / 各种虚拟适配器也会带一个 192.168 地址，
+                    // 但它们通常不是手机该连的那条网线，排到物理网卡之后。
+                    // 不删：用户真拿本机热点给手机连时，这条就是唯一能用的地址。
+                    if (LooksVirtualAdapter(ni.Description))
+                    {
+                        c.Score -= 25;
+                    }
                     list.Add(c);
                 }
             }
@@ -1081,6 +1088,29 @@ class MainForm : Form
         public string Ip;
         public string Nic;
         public int Score;
+    }
+
+    /**
+     * 看网卡描述判断是不是"看着像网卡、其实不是手机该连的那条"：
+     * Wi-Fi Direct（Windows 热点）、Hosted Network、Miniport、Virtual Adapter 之类。
+     * 只降权不剔除 —— 用户可能真的在用本机热点。
+     */
+    private static bool LooksVirtualAdapter(string desc)
+    {
+        if (string.IsNullOrEmpty(desc))
+        {
+            return false;
+        }
+        string d = desc.ToLowerInvariant();
+        string[] hints = new string[] { "wi-fi direct", "hosted network", "miniport", "virtual adapter", "virtual wifi" };
+        foreach (string h in hints)
+        {
+            if (d.IndexOf(h, StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 虚拟网卡（Hyper-V/WSL/Docker/VMware 等）不是手机能连到的地址，必须跳过 */

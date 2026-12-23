@@ -75,8 +75,8 @@ const WS_PATH = cfg.wsPath;
  */
 const VIRTUAL_NIC = /vethernet|hyper-?v|wsl|docker|virtualbox|vmware|vmnet|tailscale|zerotier|tap-|tun\d|npcap|loopback|bluetooth|蓝牙|虚拟/i;
 
-/** 本机局域网 IPv4，用于告诉用户手机上该填什么 */
-function lanIPs() {
+/** 本机局域网 IPv4 + 网卡名，日志里带上名字才能和外壳的「网卡」下拉对上 */
+function lanAddrs() {
   const os = require('os');
   const out = [];
   const ifaces = os.networkInterfaces();
@@ -86,11 +86,16 @@ function lanIPs() {
     }
     for (const ni of ifaces[name] || []) {
       if (ni.family === 'IPv4' && !ni.internal) {
-        out.push(ni.address);
+        out.push({ ip: ni.address, name });
       }
     }
   }
   return out;
+}
+
+/** 本机局域网 IPv4，用于告诉用户手机上该填什么 */
+function lanIPs() {
+  return lanAddrs().map((a) => a.ip);
 }
 
 // ---------------------------------------------------------------- 状态
@@ -263,20 +268,28 @@ httpServer.on('listening', () => {
   if (!fs.existsSync(path.join(WEB_ROOT, 'index.html'))) {
     console.warn('[relay] 缺少 web/index.html，网页面板不可用（不影响手机 App 连接）');
   }
-  const ips = lanIPs();
+  const addrs = lanAddrs();
+  const ips = addrs.map((a) => a.ip);
   if (ips.length === 0) {
     console.log('[relay] 未检测到局域网 IPv4，请检查网络');
   } else {
     console.log('[relay] ------------------------------------------------------------');
     console.log('[relay] 手机 / 平板不用装 App：浏览器打开下面这个地址');
-    for (const ip of ips) {
-      console.log(`[relay]     http://${ip}:${PORT}/`);
+    for (const a of addrs) {
+      // 只有一块网卡时不标名字，省得看起来像必须选；多网卡时标出来，和外壳的下拉对得上
+      console.log(`[relay]     http://${a.ip}:${PORT}/${ips.length > 1 ? '   (' + a.name + ')' : ''}`);
     }
     console.log('[relay] 想当 App 用：浏览器菜单 → 添加到主屏幕，之后全屏打开');
+    if (ips.length > 1) {
+      console.log('[relay] 上面有几行说明本机有多块网卡：手机和 PC 连同一个路由器/热点，就用同网段那条');
+    }
     console.log('[relay] ------------------------------------------------------------');
-    // 下面这条是给 HarmonyOS 版 App 看的，App 会自己 UDP 发现，不用手抄
-    for (const ip of ips) {
-      console.log(`[relay] 手机 App 直连： ws://${ip}:${PORT}${WS_PATH}`);
+    // App 靠 UDP 自动发现中继，不用人抄 WS 地址，所以默认不逐条打；
+    // 排查连接问题时设 STANTONLINK_DEBUG=1 再看
+    if (process.env.STANTONLINK_DEBUG) {
+      for (const ip of ips) {
+        console.log(`[relay] App 直连（调试）：ws://${ip}:${PORT}${WS_PATH}`);
+      }
     }
   }
   startDiscovery();
