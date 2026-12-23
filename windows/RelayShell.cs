@@ -23,11 +23,13 @@ static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         bool tray = false;
+        bool qr = false;
         foreach (string a in args)
         {
             if (a == "--tray") tray = true;
+            if (a == "--qr") qr = true;
         }
-        MainForm f = new MainForm(tray);
+        MainForm f = new MainForm(tray, qr);
         Application.Run(f);
     }
 }
@@ -82,10 +84,13 @@ class MainForm : Form
     // exiting=true 才会真正关闭窗口；否则点 X 只收进托盘
     private bool exiting;
     private bool trayHintShown;
+    // 启动即弹二维码（--qr）
+    private readonly bool showQrOnStart;
 
-    public MainForm(bool startHidden)
+    public MainForm(bool startHidden, bool showQr = false)
     {
         baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        showQrOnStart = showQr;
         string probe;
         string found = ResolvePayloadDir(out probe);
         payloadMissing = (found == null);
@@ -238,9 +243,9 @@ class MainForm : Form
         btnFirewall = MkButton("放行防火墙", 234, 178, 124, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => AllowFirewall());
         Controls.Add(btnFirewall);
 
-        // 一键在浏览器打开网页面板。地址用局域网 IP，所以它同时是一步"手机能不能连"的预检：
-        // 这台机器上用局域网地址都打不开，手机就更别想。
-        btnOpenWeb = MkButton("打开网页", 366, 178, 110, Color.FromArgb(20, 27, 35), Color.FromArgb(57, 211, 255), (s, e) => OpenWeb());
+        // 扫码弹窗：手机扫一下就进面板，不用手抄 IP。
+        // 顺带也是一步预检——这台机器上局域网地址打得开，说明中继 / 端口 / 防火墙都对。
+        btnOpenWeb = MkButton("扫码打开", 366, 178, 110, Color.FromArgb(20, 27, 35), Color.FromArgb(57, 211, 255), (s, e) => ShowQr());
         Controls.Add(btnOpenWeb);
 
         chkBootRelay = new CheckBox();
@@ -325,6 +330,12 @@ class MainForm : Form
 
         // 开局就把地址探测一遍：用户开壳第一件事就是找这行地址
         RefreshIps();
+
+        // --qr：启动直接弹二维码（方便截图、打印贴在机箱上、或做快捷方式）
+        if (showQrOnStart)
+        {
+            Load += (s, e) => ShowQr();
+        }
     }
 
     private Button MkButton(string text, int x, int y, int w, Color back, Color fore, EventHandler onClick)
@@ -357,6 +368,11 @@ class MainForm : Form
 
         ContextMenuStrip menu = new ContextMenuStrip();
         menu.Items.Add("打开面板", null, (s, e) => Restore());
+        menu.Items.Add("显示二维码", null, (s, e) =>
+        {
+            Restore();
+            ShowQr();
+        });
         menu.Items.Add("启动中继", null, (s, e) => StartRelay(true));
         menu.Items.Add("停止中继", null, (s, e) => StopRelay());
         menu.Items.Add(new ToolStripSeparator());
@@ -766,35 +782,29 @@ class MainForm : Form
     }
 
     // 点一下把网页面板丢进默认浏览器
-    private void OpenWeb()
+    /** 弹二维码窗口。中继没跑也照弹（地址本身是对的），窗口里红字提醒先启动 */
+    private void ShowQr()
     {
-        if (proc == null || proc.HasExited)
-        {
-            AppendLog("[shell] 中继没在运行，先点「启动中继」");
-            MessageBox.Show("中继还没启动。\n\n先点「启动中继」，等状态变成运行中，再点「打开网页」。",
-                "StantonLink", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
         // 用地址条上这一行，不自己重算：用户可能在下拉里换过网卡；
-        // 先刷一次，防止刚换了 WiFi 还拿旧地址去打开
+        // 先刷一次，防止刚换了 WiFi 还拿旧地址去生成码
         RefreshIps();
-        string url = txtUrl.Text;
+        bool alive = (proc != null && !proc.HasExited);
+        AppendLog("[shell] 生成二维码：" + txtUrl.Text + (alive ? "" : "（中继未运行）"));
+        using (QrForm f = new QrForm(txtUrl.Text, alive, OpenInBrowser))
+        {
+            f.ShowDialog(this);
+        }
+    }
+
+    // 扫码不成就走这条：把这行地址丢进默认浏览器
+    private void OpenInBrowser(string url)
+    {
         try
         {
             ProcessStartInfo psi = new ProcessStartInfo(url);
             psi.UseShellExecute = true;
             Process.Start(psi);
             AppendLog("[shell] 已在浏览器打开：" + url);
-            AppendLog("[shell] 手机连同一 WiFi，浏览器输这个地址即可");
-            try
-            {
-                // 顺手把地址放进剪贴板：粘到微信/QQ 发给手机，省得手抄一串 IP
-                Clipboard.SetText(url);
-                AppendLog("[shell] 地址已复制到剪贴板，可直接粘给手机");
-            }
-            catch
-            {
-            }
         }
         catch (Exception ex)
         {

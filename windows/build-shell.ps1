@@ -1,7 +1,13 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$src = 'F:\DevEco\projects\StantonLink\windows\RelayShell.cs'
-$out = 'F:\DevEco\projects\StantonLink\windows\StantonLinkRelay.exe'
+$dir = 'F:\DevEco\projects\StantonLink\windows'
+# 三个源文件一起编：外壳本体、二维码编码器、扫码弹窗
+$src = @(
+    (Join-Path $dir 'RelayShell.cs'),
+    (Join-Path $dir 'QrCode.cs'),
+    (Join-Path $dir 'QrForm.cs')
+)
+$out = Join-Path $dir 'StantonLinkRelay.exe'
 
 if (Test-Path $out) { Remove-Item $out -Force }
 
@@ -15,9 +21,8 @@ $args = @(
     '/r:System.dll',
     '/r:System.Core.dll',
     '/r:System.Drawing.dll',
-    '/r:System.Windows.Forms.dll',
-    $src
-)
+    '/r:System.Windows.Forms.dll'
+) + $src
 
 $p = Start-Process -FilePath $csc -ArgumentList $args -NoNewWindow -Wait -PassThru
 if ($p.ExitCode -ne 0) {
