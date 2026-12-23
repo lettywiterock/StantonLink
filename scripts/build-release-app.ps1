@@ -16,18 +16,48 @@ function Get-ProfileField($raw, $key) {
 
 Write-Host ''
 Write-Host '--- 1/4 signing source check ---'
+# DevEco 26 把签名配置写在 .sign\sign-config.json5（被 .gitignore 忽略），build-profile.json5 里
+# 只留一个 signingConfigs: [] 和 product.signingConfig 的"指针"。所以这里要顺着指针去 .sign 核对。
 $bp = Get-Content "$root\build-profile.json5" -Raw
-$autoSign = Test-Path "$root\.sign\sign-config.json5"
-if ($bp -match '"signingConfigs"\s*:\s*\[\s*\]') {
-  Write-Host '[WARN] build-profile.json5 -> signingConfigs is empty.' -ForegroundColor Yellow
-  if ($autoSign) {
-    Write-Host '[WARN] .sign\sign-config.json5 exists -> hvigor will use the DevEco auto signature (debug).' -ForegroundColor Yellow
-  }
-} elseif ($autoSign) {
-  Write-Host '[WARN] .sign\sign-config.json5 still exists and may override build-profile.json5.' -ForegroundColor Yellow
-  Write-Host '[WARN] Rename it to .sign\sign-config.json5.bak before building with a release config.' -ForegroundColor Yellow
-} else {
-  Write-Host '[OK] signing config comes from build-profile.json5 only.'
+$signName = '(none)'
+$m = [regex]::Match($bp, '"signingConfig"\s*:\s*"([^"]*)"')
+if ($m.Success) { $signName = $m.Groups[1].Value }
+Write-Host ("[INFO] product.signingConfig = " + $signName)
+if ($signName -eq '(none)') {
+  Write-Host '[FAIL] no signingConfig bound to product default.' -ForegroundColor Red
+  exit 1
+}
+
+$signFile = "$root\.sign\sign-config.json5"
+if (-not (Test-Path $signFile)) {
+  Write-Host '[FAIL] .sign\sign-config.json5 not found - DevEco has not stored any signing material yet.' -ForegroundColor Red
+  exit 1
+}
+$sc = Get-Content $signFile -Raw
+$start = $sc.IndexOf('"' + $signName + '"')
+if ($start -lt 0) {
+  Write-Host ('[FAIL] config "' + $signName + '" is not present in .sign\sign-config.json5.' ) -ForegroundColor Red
+  exit 1
+}
+$seg = $sc.Substring($start, [Math]::Min(1500, $sc.Length - $start))
+$alias = '(none)'
+$cert = '(none)'
+$profilePath = '(none)'
+$ma = [regex]::Match($seg, '"keyAlias"\s*:\s*"([^"]*)"')
+if ($ma.Success) { $alias = $ma.Groups[1].Value }
+$mc = [regex]::Match($seg, '"certpath"\s*:\s*"([^"]*)"')
+if ($mc.Success) { $cert = $mc.Groups[1].Value }
+$mp = [regex]::Match($seg, '"profile"\s*:\s*"([^"]*)"')
+if ($mp.Success) { $profilePath = $mp.Groups[1].Value }
+Write-Host ('       keyAlias      = ' + $alias)
+Write-Host ('       certpath      = ' + $cert)
+Write-Host ('       profile       = ' + $profilePath)
+
+if ($alias -eq 'debugKey') {
+  Write-Host '[WARN] keyAlias is debugKey -> this config produces a DEBUG package that AppGallery will reject.' -ForegroundColor Yellow
+}
+if ($cert -notlike '*-chain.cer') {
+  Write-Host '[WARN] certpath does not point at a *-chain.cer. A single leaf certificate fails with "cause in cert file".' -ForegroundColor Yellow
 }
 
 Write-Host ''

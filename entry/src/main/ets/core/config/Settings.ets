@@ -9,7 +9,6 @@ export class CfgKey {
   static readonly PANEL: string = 'cfg.panel';      // 面板状态：auto / 0 巡航 / 1 战斗 / 2 采矿 / 3 打捞
   static readonly VIBRATE: string = 'cfg.vibrate';  // 扫描回执震动，默认开
   static readonly MODE: string = 'cfg.mode';        // 面板形态：auto 跟随中继 / 1 步行 / 2 飞行
-  static readonly PRIVACY: string = 'cfg.privacyOk'; // 隐私政策是否已同意（首次启动弹窗）
 }
 
 /**
@@ -49,7 +48,6 @@ export class Settings {
     PersistentStorage.persistProp(CfgKey.PANEL, 'auto');
     PersistentStorage.persistProp(CfgKey.VIBRATE, true);
     PersistentStorage.persistProp(CfgKey.MODE, 'auto');
-    PersistentStorage.persistProp(CfgKey.PRIVACY, false);
   }
 
   /** 面板作业状态：auto 由遥测判定，其余是用户钉死的状态 */
@@ -187,16 +185,6 @@ export class Settings {
       return 'ws://127.0.0.1:' + Settings.port() + '/link';
     }
     return 'ws://192.168.42.129:' + Settings.port() + '/link';
-  }
-
-  /** 隐私政策是否已同意（首次启动弹窗，同意后不再打扰） */
-  static privacyOk(): boolean {
-    const v: boolean | undefined = AppStorage.get<boolean>(CfgKey.PRIVACY);
-    return v === undefined ? false : v;
-  }
-
-  static setPrivacyOk(v: boolean): void {
-    AppStorage.setOrCreate<boolean>(CfgKey.PRIVACY, v);
   }
 
   /** 当前通道对应的连接目标 */

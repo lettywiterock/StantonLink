@@ -7,7 +7,6 @@ import { Pal } from '../ui/theme/Theme';
 import { Settings } from '../core/config/Settings';
 import { LanDiscovery, RelayCandidate } from '../core/transport/LanDiscovery';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { PrivacyDialog } from '../ui/PrivacyDialog';
 
 /**
  * 应用入口。
@@ -28,8 +27,6 @@ struct Index {
   @StorageProp('ui.safeR') safeR: number = 0;
   @StorageProp('ui.safeB') safeB: number = 0;
   @State showConnect: boolean = false;
-  /** 隐私政策是否已同意（应用市场要求首次启动必须明示并取得同意） */
-  @StorageProp('cfg.privacyOk') privacyOk: boolean = false;
   /** 上一次的中继形态，用来识别"真的上船/下船"还是同状态的重复帧 */
   private lastMode: number = 0;
   /** 自动配对已尝试次数（只用于显示进度与放弃阈值） */
@@ -45,14 +42,13 @@ struct Index {
     } else if (mk === '1') {
       AppStorage.setOrCreate<number>('ui.modeLocal', 1);
     }
-    // 未同意隐私政策前不联网、不采集（应用市场合规要求）
-    if (Settings.privacyOk()) {
-      // 只有确实知道中继在哪才去连；不知道就先找，别拿一个猜的地址死重连
-      if (Settings.hostReady()) {
-        telemetry.start();
-      }
-      this.autoDiscover();
+    // 隐私声明由华为的标准化托管弹窗负责（AGC「隐私托管」），应用内不再自绘弹窗，
+    // 否则首次打开会先后弹两个。这里直接进入业务：本应用不收集个人信息，
+    // 联网只用于同一局域网内发现中继，不涉及需要运行时授权的敏感权限。
+    if (Settings.hostReady()) {
+      telemetry.start();
     }
+    this.autoDiscover();
   }
 
   /**
@@ -175,19 +171,6 @@ struct Index {
         ConnectPanel({
           onClose: () => {
             this.showConnect = false;
-          }
-        })
-      }
-
-      if (!this.privacyOk) {
-        PrivacyDialog({
-          onAgree: () => {
-            Settings.setPrivacyOk(true);
-            // 同意后才开始联网与自动发现
-            if (Settings.hostReady()) {
-              telemetry.start();
-            }
-            this.autoDiscover();
           }
         })
       }
