@@ -1,7 +1,7 @@
 /**
  * StantonLink - 遥测数据模型
  *
- * 字段路径严格对应 RSI 官方 Star Citizen SDK 5.0.0 Telemetry API 的 proto 字段，
+ * 字段路径严格对应通用遥测 API 的 proto 字段，
  * 采用「扁平化点路径」表示，例如 vehicle.state.flight.instruments.speed。
  * proto 中的嵌套 message 展开为 a.b.current / a.b.max，repeated 展开为 a.b.0.c。
  */

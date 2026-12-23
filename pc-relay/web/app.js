@@ -36,6 +36,12 @@
     locPrefix: 'actor.state.location.hierarchy.',
     locSuffix: '.displayName',
 
+    cTitle: 'actor.state.trackedContract.details.title',
+    cObj: 'actor.state.trackedContract.details.currentObjective.text',
+    cDone: 'actor.state.trackedContract.details.objectivesCompleted',
+    cAll: 'actor.state.trackedContract.details.objectivesTotal',
+    cEnd: 'actor.state.trackedContract.details.endsAtUnixMs',
+
     hpCur: 'actor.vitals.health.current',
     hpMax: 'actor.vitals.health.max',
     oxCur: 'actor.vitals.oxygen.current',
@@ -153,7 +159,7 @@
     { cn: '过来', en: 'COME', a: 'emote_come' },
     { cn: '等待', en: 'WAIT', a: 'emote_wait' }
   ];
-  const EMOTE_PER_PAGE = 6;
+  const EMOTE_PER_PAGE = 8;   // 与 App emotePages() 一致：每页 8 格
 
   const HOLD_MS = 280;      // 模式迟滞，跟手机端一致
   const RENDER_MS = 60;
@@ -1124,14 +1130,52 @@
     }
     const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx: ctx, w: w, h: h };
+    return { ctx: ctx, w: w, h: h, box: box };
   }
 
-  function levelInfo(hp) {
-    // 0 稳定 / 1 注意 / 2 危险
-    if (hp < 0.25) { return { lv: 2, word: '危险', color: C_BAD }; }
-    if (hp < 0.55) { return { lv: 1, word: '注意', color: C_WARN }; }
-    return { lv: 0, word: '正常', color: C_OK };
+  /** 0 安全 / 1 注意 / 2 危险 / 3 危机 —— 阈值与 App NormalMode.level() 逐条一致 */
+  function level() {
+    const hp = gauge(P.hpCur, P.hpMax);
+    const o2 = gauge(P.oxCur, P.oxMax);
+    const hu = gn(P.hunger, 1);
+    const th = gn(P.thirst, 1);
+    const rad = gn(P.rad, 0);
+    const intox = gn(P.intox, 0);
+    const press = gn(P.pressure, 1);
+    const hr = gn(P.heart, 72);
+    const bt = gn(P.bodyTemp, 36.6);
+    let lv = 0;
+    if (hp < 0.7 || o2 < 0.7 || hu < 0.3 || th < 0.3 || rad > 0.01 ||
+      intox >= 1 || press < 0.95 || hr > 120) { lv = 1; }
+    if (hp < 0.4 || o2 < 0.4 || rad >= 0.1 || press < 0.6 ||
+      bt < 35 || bt > 39 || intox >= 2) { lv = 2; }
+    if (hp < 0.2 || o2 < 0.2 || rad >= 0.5 || press < 0.2 ||
+      bt < 33 || bt > 40.5 || intox >= 3) { lv = 3; }
+    return lv;
+  }
+
+  function levelWord() {
+    const lv = level();
+    if (lv === 3) { return '危急'; }
+    if (lv === 2) { return '危险'; }
+    if (lv === 1) { return '注意'; }
+    return '安全';
+  }
+
+  function levelColor() {
+    const lv = level();
+    if (lv === 3) { return C_BAD; }
+    if (lv === 2) { return '#FF7A3D'; }
+    if (lv === 1) { return C_WARN; }
+    return C_OK;
+  }
+
+  /** HP 主环色：<0.3 红 / <0.6 橙 / 其余绿 */
+  function hpColor() {
+    const r = gauge(P.hpCur, P.hpMax);
+    if (r < 0.3) { return C_BAD; }
+    if (r < 0.6) { return '#FF7A3D'; }
+    return C_OK;
   }
 
   function drawRing() {
@@ -1140,13 +1184,16 @@
     const ctx = r.ctx;
     const cx = r.w / 2;
     const cy = r.h / 2;
-    const R = Math.min(r.w, r.h) * 0.40;   // 0.40 给底部图例留一行，0.44 会压住
+    // 与 App NormalMode.draw() 一致：R = min(w,h) * 0.44，刻度/辐射弧都挂在 R 上
+    const R = Math.min(r.w, r.h) * 0.44;
 
-    // 中间大字跟着环走：原写死 clamp(28px,8vmin,44px)，面板一矮就压到 HP 和等级字上
-    const hpEl = $('wHp');
-    if (hpEl) {
-      const fz = Math.max(16, Math.round(R * 0.52));
-      if (hpEl.__fz !== fz) { hpEl.style.fontSize = fz + 'px'; hpEl.__fz = fz; }
+    // 中心大字：App 固定 40vp，相对环半径约 0.25R；面板缩小时按环等比缩，才不会压住等级字
+    if (r.box) {
+      const fz = Math.max(20, Math.round(R * 0.32));
+      if (r.box.__fz !== fz) {
+        r.box.style.setProperty('--hp-size', fz + 'px');
+        r.box.__fz = fz;
+      }
     }
     ctx.clearRect(0, 0, r.w, r.h);
 
@@ -1154,21 +1201,42 @@
     const ox = gauge(P.oxCur, P.oxMax);
     const hu = gauge(P.hunger, P.hungerMax);
     const th = gauge(P.thirst, P.thirstMax);
+    const li = { lv: level() };
+    const rad = gn(P.rad, 0);
 
+    // 底盘 + 72 条刻度（每 6 条一根长刻度）
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.06, 0, Math.PI * 2);
+    ctx.strokeStyle = '#101820';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    for (let i = 0; i < 72; i++) {
+      const a = (Math.PI * 2 * i) / 72 - Math.PI / 2;
+      const long = i % 6 === 0;
+      const r1 = R * (long ? 1.02 : 1.045);
+      const r2 = R * 1.065;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      ctx.strokeStyle = long ? '#1E3140' : '#141E26';
+      ctx.lineWidth = long ? 1.4 : 1;
+      ctx.stroke();
+    }
+
+    // 四层体征环：半径 1 / 0.86 / 0.72 / 0.59，宽度 9 / 7 / 5 / 4
     const rings = [
-      { v: hp, c: levelInfo(hp).color, w: 7, r: R },
-      { v: ox, c: '#39D3FF', w: 5, r: R - 12 },
-      { v: hu, c: '#C79A4B', w: 4, r: R - 22 },
-      { v: th, c: '#8B7BE8', w: 4, r: R - 31 }
+      { v: hp, c: hpColor(), w: 9, r: R },
+      { v: ox, c: '#39D3FF', w: 7, r: R * 0.86 },
+      { v: hu, c: '#C79A4B', w: 5, r: R * 0.72 },
+      { v: th, c: '#8B7BE8', w: 4, r: R * 0.59 }
     ];
-
     rings.forEach((ring) => {
       ctx.beginPath();
       ctx.arc(cx, cy, ring.r, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(30,42,54,0.9)';
+      ctx.strokeStyle = '#141C24';
       ctx.lineWidth = ring.w;
       ctx.stroke();
-
       if (ring.v > 0.001) {
         ctx.beginPath();
         ctx.arc(cx, cy, ring.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp01(ring.v));
@@ -1179,21 +1247,37 @@
       }
     });
 
-    ctx.fillStyle = C_OFF;
-    ctx.font = '7px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('HP / O₂ / 食 / 水', cx, cy + R + 10);
+    // 辐射环：rad>0.001 时最外圈按 rad/0.5 比例出弧
+    if (rad > 0.001) {
+      const pr = clamp01(rad / 0.5);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pr);
+      ctx.strokeStyle = li.lv >= 2 ? C_BAD : C_WARN;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    // 危险级：环内压一层径向红光
+    if (li.lv >= 2) {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, 'rgba(255,60,60,0.16)');
+      g.addColorStop(1, 'rgba(255,60,60,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // ================================================================ 步行：状态刷新
 
-  function setVital(key, r, word) {
+  function setVital(key, r) {
     const box = document.querySelector('.vbar[data-k="' + key + '"]');
     if (!box) { return; }
-    const fill = box.querySelector('i b');
-    const val = box.querySelector('em');
+    const fill = box.querySelector('.track b');
+    const val = box.querySelector('.vb b');
     setVar(fill, 'width', (clamp01(r) * 100).toFixed(0) + '%');
-    setTxt(val, Math.round(clamp01(r) * 100) + '%');
+    setTxt(val, Math.round(clamp01(r) * 100).toString());
     setCls(box, 'warn', r < 0.55 && r >= 0.25);
     setCls(box, 'bad', r < 0.25);
   }
@@ -1202,25 +1286,45 @@
     const out = [];
     const hp = gauge(P.hpCur, P.hpMax);
     const ox = gauge(P.oxCur, P.oxMax);
-    const hu = gauge(P.hunger, P.hungerMax);
-    const th = gauge(P.thirst, P.thirstMax);
+    const hu = gn(P.hunger, 1);
+    const th = gn(P.thirst, 1);
     const rad = gn(P.rad, 0);
-    if (hp < 0.35) { out.push('伤势偏重'); }
-    if (ox < 0.5) { out.push('缺氧'); }
-    if (hu < 0.25) { out.push('饥饿'); }
-    if (th < 0.25) { out.push('脱水'); }
-    if (rad > 0.5) { out.push('辐射超限'); }
-    const t = gn(P.bodyTemp, 36.6);
-    if (t < 35 || t > 38.5) { out.push('体温异常'); }
+    const press = gn(P.pressure, 1);
+    const intox = gn(P.intox, 0);
+    const hr = gn(P.heart, 72);
+    const bt = gn(P.bodyTemp, 36.6);
+    if (ox < 0.5) { out.push('缺氧 ' + Math.round(ox * 100) + '%'); }
+    if (hp < 0.6) { out.push('失血 ' + Math.round(hp * 100) + '%'); }
+    if (th < 0.3) { out.push('脱水'); }
+    if (hu < 0.3) { out.push('饥饿'); }
+    if (bt < 35) { out.push('失温 ' + fmt(bt, 1) + '°C'); }
+    else if (bt > 38.5) { out.push('发热 ' + fmt(bt, 1) + '°C'); }
+    if (rad > 0.01) { out.push('辐射 ' + fmt(rad, 2)); }
+    if (press < 0.6) { out.push('失压 ' + fmt(press, 2) + 'atm'); }
+    if (intox >= 1) { out.push(intox === 1 ? '微醺' : (intox === 2 ? '醉酒' : '中毒')); }
+    if (!gb(P.breathable, true)) { out.push('大气不可呼吸'); }
+    if (hr > 120) { out.push('心率过速'); }
+    if (gn(P.crime, 0) >= 1) { out.push('犯罪 ' + gn(P.crime, 0) + ' 级'); }
     return out;
   }
 
   function headline() {
-    const hp = gauge(P.hpCur, P.hpMax);
-    if (hp < 0.25) { return '生命体征危急'; }
-    if (gn(P.rad, 0) > 0.5) { return '辐射剂量超限'; }
-    if (gauge(P.oxCur, P.oxMax) < 0.5) { return '血氧偏低'; }
-    return '注意体征';
+    const lv = level();
+    if (lv === 0) { return ''; }
+    const list = issues();
+    if (list.length === 0) { return levelWord(); }
+    return levelWord() + ' · ' + list[0];
+  }
+
+  /** 合同倒计时：与 App countdown() 同样的口径 */
+  function countdown() {
+    const end = gn(P.cEnd, 0);
+    if (end <= 0) { return ''; }
+    const left = end - Date.now();
+    if (left <= 0) { return '已超时'; }
+    const min = Math.floor(left / 60000);
+    if (min >= 60) { return Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分'; }
+    return min + ' 分';
   }
 
   function renderNormal() {
@@ -1238,7 +1342,7 @@
     setCls($('wHeart'), 'bad', hr !== null && hr > 120);
 
     const hp = gauge(P.hpCur, P.hpMax);
-    const li = levelInfo(hp);
+    const li = { lv: level(), word: levelWord(), color: levelColor() };
     setTxt($('wHp'), isNum(D.n.get(P.hpCur)) ? Math.round(hp * 100).toString() : '—');
     $('wHp').style.color = li.color;
     const lvEl = $('wLevel');
@@ -1267,6 +1371,36 @@
       }
     }
 
+    // 体征异常卡：无异常显示 OK 无异常项，否则逐条 ▲
+    const ib = $('wIssues');
+    if (ib.__k !== key) {
+      ib.__k = key;
+      ib.innerHTML = '';
+      if (list.length === 0) {
+        const s = document.createElement('span');
+        s.className = 'ok';
+        s.textContent = 'OK 无异常项';
+        ib.appendChild(s);
+      } else {
+        list.forEach((txt) => {
+          const s = document.createElement('span');
+          if (li.lv >= 2) { s.className = 'bad'; }
+          s.textContent = '▲ ' + txt;
+          ib.appendChild(s);
+        });
+      }
+    }
+
+    // 红光告警边（level>=1 才亮）
+    const glow = $('wGlow');
+    if (glow) {
+      const gk = 'lv' + (li.lv >= 2 ? 2 : (li.lv >= 1 ? 1 : 0));
+      if (glow.__k !== gk) {
+        glow.__k = gk;
+        glow.className = 'walk-glow ' + (li.lv >= 2 ? 'lv2' : (li.lv >= 1 ? 'lv1' : ''));
+      }
+    }
+
     // 头顶一行
     setTxt($('wSystem'), gs(P.locPrefix + '0' + P.locSuffix, '—'));
     let place = '—';
@@ -1279,9 +1413,11 @@
     const juris = gs(P.jurisdiction, '—');
     const jc = $('wJuris');
     setTxt(jc, juris);
-    setCls(jc, 'gov', juris !== '无政府');
-
     const arm = gb(P.armistice, false);
+    // 与 App 顶条同色规则：停战区=OK / 无政府=WARN / 其他有政府=SHIP
+    setCls(jc, 'ok', arm);
+    setCls(jc, 'gov', !arm && juris === '无政府');
+
     setTxt($('wArmistice'), arm ? '停战区' : '非停战区');
 
     const br = gb(P.breathable, true);
@@ -1315,37 +1451,67 @@
     setTxt($('wIntox'), isNum(D.n.get(P.intox)) ? fmt(gn(P.intox, 0), 0) : '—');
 
     const uec = gn(P.uec, 0);
-    setTxt($('wUec'), uec > 0 ? uec.toLocaleString('en-US') + ' aUEC' : '—');
-    const crime = gn(P.crime, 0);
-    setTxt($('wCrime'), crime > 0 ? String(crime) : '无');
-    setCls($('wCrime'), 'bad', crime > 0);
+    // 只显示数字：不带任何游戏内货币缩写（提交审核要求匿名）
+    setTxt($('wUec'), uec > 0 ? uec.toLocaleString('en-US') : '—');
+
+    // 当前合同
+    const ct = gs(P.cTitle, '');
+    setTxt($('wCTitle'), ct || '无追踪合同');
+    setTxt($('wCObj'), ct ? (gs(P.cObj, '') || '—') : '—');
+    if (ct) {
+      const done = gn(P.cDone, 0);
+      const all = gn(P.cAll, 0);
+      setTxt($('wCProg'), all > 0 ? ('目标 ' + done + ' / ' + all) : '目标 —');
+      setTxt($('wCEnd'), countdown());
+    } else {
+      setTxt($('wCProg'), '—');
+      setTxt($('wCEnd'), '');
+    }
 
     drawRing();
   }
 
   // ================================================================ 表情轮盘
+  // 与 App emoteWheel() 同构：280×280 舞台、8 格绕圆心 (140,140) 半径 94、卡片 74×42，
+  // 左右拖动整盘跟手位移，松手过阈值翻页（点圆点也能翻）。
 
   let wheelPage = 0;
+  let wheelAnimating = false;
   const wheelPages = Math.max(1, Math.ceil(EMOTES.length / EMOTE_PER_PAGE));
 
   function buildWheel() {
-    const grid = $('wheelGrid');
-    grid.innerHTML = '';
+    const ring = $('wheelGrid');
+    ring.innerHTML = '';
+    const stage = ring.parentElement;
+    const ws = stage.clientWidth || 280;
+    const R = ws * (94 / 280);
+    const bw = ws * (74 / 280);
+    const bh = ws * (42 / 280);
     const start = wheelPage * EMOTE_PER_PAGE;
+
     for (let i = 0; i < EMOTE_PER_PAGE; i++) {
       const m = EMOTES[start + i];
+      const a = (-90 + i * 45) * Math.PI / 180;
       const b = document.createElement('button');
       b.type = 'button';
+      b.style.left = (ws / 2 + R * Math.cos(a) - bw / 2).toFixed(1) + 'px';
+      b.style.top = (ws / 2 + R * Math.sin(a) - bh / 2).toFixed(1) + 'px';
+      b.style.width = bw.toFixed(1) + 'px';
+      b.style.height = bh.toFixed(1) + 'px';
       if (!m) {
         b.disabled = true;
         b.style.opacity = '0.25';
+        const dash = document.createElement('b');
+        dash.textContent = '—';
+        b.appendChild(dash);
       } else {
         const t = document.createElement('b');
         t.textContent = m.cn;
         const s = document.createElement('em');
         s.textContent = m.en;
         b.appendChild(t); b.appendChild(s);
-        b.addEventListener('click', () => {
+        b.addEventListener('click', (e) => {
+          if (b.__dragged) { e.preventDefault(); return; }
           if (fire(m.a, 0, { label: m.cn })) {
             b.classList.add('flash');
             setTimeout(() => b.classList.remove('flash'), 500);
@@ -1353,7 +1519,7 @@
           }
         });
       }
-      grid.appendChild(b);
+      ring.appendChild(b);
     }
 
     const dots = $('wheelDots');
@@ -1361,10 +1527,54 @@
     for (let p = 0; p < wheelPages; p++) {
       const d = document.createElement('i');
       if (p === wheelPage) { d.className = 'on'; }
-      d.addEventListener('click', () => { wheelPage = p; buildWheel(); });
+      d.addEventListener('click', () => { goWheelPage(p, p > wheelPage ? 1 : -1); });
       dots.appendChild(d);
     }
     setTxt($('wheelPage'), (wheelPage + 1) + ' / ' + wheelPages);
+    setTxt($('wheelPageC'), String(wheelPage + 1));
+    setTxt($('wheelPageN'), '/ ' + wheelPages);
+  }
+
+  /** 翻页：旧盘滑出去，新盘滑进来（方向 +1 = 内容左移，看下一页） */
+  function goWheelPage(page, dir) {
+    if (wheelAnimating || page === wheelPage) {
+      wheelPage = page;
+      buildWheel();
+      resetWheelOffset();
+      return;
+    }
+    const ring = $('wheelGrid');
+    const stage = ring.parentElement;
+    const ws = stage.clientWidth || 280;
+    wheelAnimating = true;
+    ring.style.transition = 'transform 180ms ease-out, opacity 180ms ease-out';
+    ring.style.transform = 'translateX(' + (-dir * ws * 0.6) + 'px)';
+    ring.style.opacity = '0';
+    setTimeout(() => {
+      wheelPage = page;
+      buildWheel();
+      ring.style.transition = 'none';
+      ring.style.transform = 'translateX(' + (dir * ws * 0.6) + 'px)';
+      // 强制回流后再滑回中间
+      void ring.offsetWidth;
+      ring.style.transition = 'transform 180ms ease-out, opacity 180ms ease-out';
+      ring.style.transform = 'translateX(0)';
+      ring.style.opacity = '1';
+      setTimeout(() => {
+        ring.style.transition = '';
+        ring.style.transform = '';
+        ring.style.opacity = '';
+        wheelAnimating = false;
+      }, 200);
+    }, 180);
+  }
+
+  function resetWheelOffset() {
+    const ring = $('wheelGrid');
+    ring.style.transition = '';
+    ring.style.transform = '';
+    ring.style.opacity = '';
+    ring.__dx = 0;
   }
 
   let wheelOpenAt = 0;
@@ -1372,32 +1582,109 @@
   function openWheel() {
     wheelOpenAt = now();
     wheelPage = 0;
-    buildWheel();
+    wheelAnimating = false;
     $('wheel').hidden = false;
+    buildWheel();
+    resetWheelOffset();
   }
   function closeWheel() {
     if (now() - wheelOpenAt < 300) { return; }
     $('wheel').hidden = true;
   }
 
-  // 左右滑动翻页
+  // 左右拖动翻页：pointer 事件 + touch-action:none（否则手机上浏览器会把手势吃掉）
   (function bindWheelSwipe() {
-    let sx = 0, sy = 0, tracking = false;
-    const box = $('wheel');
-    box.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.wheel-box')) { tracking = true; sx = e.clientX; sy = e.clientY; }
-    });
-    box.addEventListener('pointerup', (e) => {
+    const stage = $('wheelGrid').parentElement;
+    const ring = $('wheelGrid');
+    let sx = 0, sy = 0, dx = 0, dy = 0, tracking = false, pid = -1;
+
+    const onDown = (e) => {
+      if (wheelAnimating) { return; }
+      if (!e.target.closest('.wheel-stage')) { return; }
+      tracking = true;
+      pid = e.pointerId;
+      sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
+      ring.style.transition = 'none';
+      if (stage.setPointerCapture) { try { stage.setPointerCapture(pid); } catch (err) { /* 忽略 */ } }
+    };
+
+    const onMove = (e) => {
+      if (!tracking || e.pointerId !== pid) { return; }
+      dx = e.clientX - sx;
+      dy = e.clientY - sy;
+      // 横向主导才算翻页手势，纵向留给页面（这里其实也没纵向可滚）
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+        ring.style.transform = 'translateX(' + (dx * 0.55).toFixed(1) + 'px)';
+        ring.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 420));
+      }
+    };
+
+    const onUp = (e) => {
       if (!tracking) { return; }
       tracking = false;
-      const dx = e.clientX - sx;
-      const dy = e.clientY - sy;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-        wheelPage = (wheelPage + (dx < 0 ? 1 : -1) + wheelPages) % wheelPages;
-        buildWheel();
+      const ws = stage.clientWidth || 280;
+      const thr = Math.max(36, ws * 0.16);
+      ring.style.transition = 'transform 160ms ease-out, opacity 160ms ease-out';
+      if (Math.abs(dx) > thr && Math.abs(dx) > Math.abs(dy) && wheelPages > 1) {
+        ring.style.transform = 'translateX(' + (dx < 0 ? -ws * 0.4 : ws * 0.4) + 'px)';
+        ring.style.opacity = '0';
+        // 标记这次是拖拽，别让松手后的 click 误发表情
+        const hit = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (hit) {
+          hit.__dragged = true;
+          setTimeout(() => { hit.__dragged = false; }, 320);
+        }
+        const dir = dx < 0 ? 1 : -1;
+        const next = (wheelPage + dir + wheelPages) % wheelPages;
+        setTimeout(() => {
+          wheelPage = next;
+          buildWheel();
+          ring.style.transition = 'none';
+          ring.style.transform = 'translateX(' + (-dir * ws * 0.4) + 'px)';
+          void ring.offsetWidth;
+          ring.style.transition = 'transform 160ms ease-out, opacity 160ms ease-out';
+          ring.style.transform = 'translateX(0)';
+          ring.style.opacity = '1';
+          setTimeout(() => { ring.style.transition = ''; ring.style.transform = ''; ring.style.opacity = ''; }, 180);
+        }, 140);
+      } else {
+        ring.style.transform = 'translateX(0)';
+        ring.style.opacity = '1';
+        setTimeout(() => { ring.style.transition = ''; ring.style.transform = ''; ring.style.opacity = ''; }, 180);
       }
+      if (Math.abs(dx) > 10) {
+        const hit = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (hit) {
+          hit.__dragged = true;
+          setTimeout(() => { hit.__dragged = false; }, 320);
+        }
+      }
+      dx = 0; dy = 0; pid = -1;
+    };
+
+    stage.addEventListener('pointerdown', onDown);
+    stage.addEventListener('pointermove', onMove);
+    stage.addEventListener('pointerup', onUp);
+    stage.addEventListener('pointercancel', () => {
+      tracking = false; dx = 0; dy = 0; pid = -1;
+      resetWheelOffset();
     });
+    // 鼠标滚轮左右滑也能翻页（PC 上顺手）
+    stage.addEventListener('wheel', (e) => {
+      if (wheelPages <= 1) { return; }
+      if (Math.abs(e.deltaX) < 8) { return; }
+      e.preventDefault();
+      goWheelPage((wheelPage + (e.deltaX > 0 ? 1 : -1) + wheelPages) % wheelPages, e.deltaX > 0 ? 1 : -1);
+    }, { passive: false });
   })();
+
+  // 键盘左右翻页（PC）
+  window.addEventListener('keydown', (e) => {
+    if ($('wheel').hidden) { return; }
+    if (e.key === 'ArrowRight') { goWheelPage((wheelPage + 1) % wheelPages, 1); }
+    if (e.key === 'ArrowLeft') { goWheelPage((wheelPage - 1 + wheelPages) % wheelPages, -1); }
+    if (e.key === 'Escape') { $('wheel').hidden = true; }
+  });
 
   // ================================================================ 设置
 
@@ -1422,6 +1709,8 @@
     setCls($('vShip'), 'on', mode === 2);
     setCls($('vNormal'), 'on', mode === 1);
     const onNormal = mode === 1;
+    document.documentElement.classList.toggle('walkmode', onNormal);
+    $('btnEmote').hidden = !onNormal;
     document.documentElement.style.setProperty('--accent', onNormal ? 'var(--normal)' : 'var(--ship)');
     document.documentElement.style.setProperty('--accent-dim', onNormal ? 'var(--normal-dim)' : 'var(--ship-dim)');
     if (mode === 2) { layoutTiles(); }
@@ -1513,6 +1802,8 @@
     if (root.classList.contains('tall') !== !wide) { root.classList.toggle('tall', !wide); }
     const short = h < 380;
     if (root.classList.contains('short') !== short) { root.classList.toggle('short', short); }
+    const nano = h < 300;
+    if (root.classList.contains('nano') !== nano) { root.classList.toggle('nano', nano); }
   }
   window.addEventListener('resize', syncAspect);
   window.addEventListener('orientationchange', () => setTimeout(syncAspect, 120));
@@ -1564,7 +1855,34 @@
     toast(next === 2 ? '飞船面板' : '步行面板');
   });
 
-  $('btnEmote').addEventListener('click', openWheel);
+  // 表情按钮：与 App emoteButton() 一致 —— 长按 400ms 开轮盘，单击直接挥手
+  (function bindEmoteBtn() {
+    const btn = $('btnEmote');
+    let timer = 0, down = false, wheelFired = false;
+    const cancel = () => { down = false; clearTimeout(timer); timer = 0; };
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (down) { return; }
+      down = true;
+      wheelFired = false;
+      timer = setTimeout(() => {
+        wheelFired = true;
+        openWheel();
+      }, 400);
+    });
+    btn.addEventListener('pointerup', () => {
+      if (!down) { return; }
+      const quick = !wheelFired;
+      cancel();
+      if (quick) {
+        const m = EMOTES[0];
+        if (fire(m.a, 0, { label: m.cn })) { toast('表情 · ' + m.cn); }
+      }
+    });
+    btn.addEventListener('pointercancel', cancel);
+    btn.addEventListener('pointerleave', () => { if (down && !wheelFired) { cancel(); } });
+    btn.addEventListener('contextmenu', (e) => { e.preventDefault(); });
+  })();
   $('wheelMask').addEventListener('click', closeWheel);
 
   window.addEventListener('resize', () => {

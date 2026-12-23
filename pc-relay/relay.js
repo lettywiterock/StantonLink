@@ -716,8 +716,19 @@ function mockTick() {
   setNum('actor.state.operatorMode', onFoot ? 1 : 2);
   setStr('actor.state.playerName', 'Mock Pilot');
   setNum('actor.state.uecBalance', 1250000);
+  // 追踪合同（网页步行面板「当前合同」卡的验证数据；文案保持中性，不带任何游戏专名）
+  if (!mockState.cEnd) { mockState.cEnd = Date.now() + 42 * 60 * 1000; }
+  setStr('actor.state.trackedContract.details.title', '货运合同 · 补给');
+  setStr('actor.state.trackedContract.details.currentObjective.text', '把 6 箱货物送到指定空间站');
+  setNum('actor.state.trackedContract.details.objectivesCompleted', 2);
+  setNum('actor.state.trackedContract.details.objectivesTotal', 5);
+  setNum('actor.state.trackedContract.details.endsAtUnixMs', mockState.cEnd);
   setBool('actor.state.location.armisticeZone', !onFoot);
-  setStr('actor.state.location.jurisdiction.displayName', 'Stanton / Crusader');
+  // 地点层级与辖区（mock 文案一律中性，不带任何具体游戏的世界观专名）
+  setStr('actor.state.location.hierarchy.0.displayName', '示例星系');
+  setStr('actor.state.location.hierarchy.1.displayName', '一号行星');
+  setStr('actor.state.location.hierarchy.2.displayName', '着陆区 A');
+  setStr('actor.state.location.jurisdiction.displayName', '示例管辖区');
 
   setNum('actor.vitals.health.current', mockState.health);
   setNum('actor.vitals.health.max', 1);
@@ -730,11 +741,11 @@ function mockTick() {
   setNum('actor.vitals.gravity', 1);
   setNum('actor.environment.externalTemperature', 12.5);
   setBool('actor.environment.breathableAtmosphere', true);
-  setNum('actor.environment.ambientRadiationRate', 0.02);
+  setNum('actor.environment.ambientRadiationRate', 0.002);
 
-  setStr('vehicle.state.name', 'Drake Cutlass Black');
-  setStr('vehicle.state.className', 'DRAK_CUTLASS_BLACK');
-  setStr('vehicle.state.manufacturer', 'Drake Interplanetary');
+  setStr('vehicle.state.name', '示例船 · 中型多用途');
+  setStr('vehicle.state.className', 'DEMO_MEDIUM_MULTIROLE');
+  setStr('vehicle.state.manufacturer', '示例制造商');
   setStr('vehicle.state.type', 'Multi-role');
   setBool('vehicle.state.lightsEnabled', mockState.lights);
   setBool('flight.settings.ifcsCoupled', mockState.coupled !== 0);
@@ -795,7 +806,7 @@ function mockTick() {
   setNum('vehicle.state.quantumTravel.state', mockState.qt);
   setNum('vehicle.state.quantumTravel.spoolRatio', mockState.qtSpool);
   setNum('vehicle.state.quantumTravel.calibrationRatio', 1);
-  setStr('vehicle.state.quantumTravel.destination.displayName', 'Port Olisar');
+  setStr('vehicle.state.quantumTravel.destination.displayName', '示例空间站');
   setNum('vehicle.state.quantumTravel.etaSeconds', 42);
 
   const ann = ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'];

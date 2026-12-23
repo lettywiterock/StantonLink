@@ -2,11 +2,11 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Star Citizen cockpit panel"
+      "value": "StantonLink telemetry cockpit panel"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "Star Citizen cockpit panel"
+      "value": "StantonLink telemetry cockpit panel"
     },
     {
       "name": "EntryAbility_label",

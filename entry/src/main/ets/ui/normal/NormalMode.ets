@@ -286,7 +286,7 @@ export struct NormalMode {
         out = ',' + out;
       }
     }
-    return out + ' aUEC';
+    return out;
   }
 
   private countdown(): string {

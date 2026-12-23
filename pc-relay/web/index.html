@@ -65,20 +65,32 @@
       </div>
 
       <div class="walk-body">
-        <!-- 左：生命体征 -->
+        <!-- 左 · 28%：生命体征（四张卡片条形 + 体温心率小卡），对齐 NormalMode.vitalBar() -->
         <div class="wcol vitals">
           <div class="hd">生命体征</div>
-          <div class="vbar" data-k="hp"><span>生命</span><i><b></b></i><em>—</em></div>
-          <div class="vbar" data-k="ox"><span>血氧</span><i><b></b></i><em>—</em></div>
-          <div class="vbar" data-k="food"><span>饥饿</span><i><b></b></i><em>—</em></div>
-          <div class="vbar" data-k="water"><span>口渴</span><i><b></b></i><em>—</em></div>
+          <div class="vbar" data-k="hp">
+            <div class="vb"><span>生命</span><small>HP</small><b>—</b></div>
+            <div class="track"><b></b></div>
+          </div>
+          <div class="vbar" data-k="ox">
+            <div class="vb"><span>血氧</span><small>O₂</small><b>—</b></div>
+            <div class="track"><b></b></div>
+          </div>
+          <div class="vbar" data-k="food">
+            <div class="vb"><span>饥饿</span><small>FOOD</small><b>—</b></div>
+            <div class="track"><b></b></div>
+          </div>
+          <div class="vbar" data-k="water">
+            <div class="vb"><span>口渴</span><small>WATER</small><b>—</b></div>
+            <div class="track"><b></b></div>
+          </div>
           <div class="duo">
             <div class="box"><span>体温</span><b id="wTemp">—</b></div>
             <div class="box"><span>心率</span><b id="wHeart">—</b></div>
           </div>
         </div>
 
-        <!-- 中：同心环 + 大 HP -->
+        <!-- 中 · 44%：四层体征环 + 中心 HP + 状态行 -->
         <div class="wcol center">
           <div class="ring-wrap" id="ringWrap">
             <canvas id="ringCv"></canvas>
@@ -88,30 +100,48 @@
               <em id="wLevel">—</em>
             </div>
           </div>
-          <div class="tags" id="wTags"></div>
-          <button class="emote-entry" id="btnEmote" type="button">
-            <b>表情</b><small>EMOTE</small>
-          </button>
+          <div class="wstate"><span class="lb">状态</span><div class="tags" id="wTags"></div></div>
         </div>
 
-        <!-- 右：环境 / 合同资产 -->
+        <!-- 右 · 28%：环境生存 / 当前合同 / 体征异常 / 资产 -->
         <div class="wcol env">
           <div class="hd">环境生存</div>
-          <div class="kv"><span>外部温度</span><b id="wExtTemp">—</b></div>
-          <div class="kv"><span>舱压 / 气压</span><b id="wPressure">—</b></div>
-          <div class="kv"><span>辐射率</span><b id="wRad">—</b></div>
-          <div class="kv"><span>重力</span><b id="wGravity">—</b></div>
-          <div class="kv"><span>中毒等级</span><b id="wIntox">—</b></div>
-          <div class="hd">资产</div>
-          <div class="kv"><span>余额</span><b id="wUec">—</b></div>
-          <div class="kv"><span>犯罪等级</span><b id="wCrime">—</b></div>
+          <div class="card envc">
+            <div class="kv"><span>外部温度</span><b id="wExtTemp">—</b></div>
+            <div class="kv"><span>舱压 / 气压</span><b id="wPressure">—</b></div>
+            <div class="kv"><span>辐射率</span><b id="wRad">—</b></div>
+            <div class="kv"><span>重力</span><b id="wGravity">—</b></div>
+            <div class="kv last"><span>中毒等级</span><b id="wIntox">—</b></div>
+          </div>
+
+          <div class="hd">当前合同</div>
+          <div class="card ctr">
+            <b id="wCTitle">—</b>
+            <small id="wCObj">—</small>
+            <div class="row"><span id="wCProg">—</span><em id="wCEnd"></em></div>
+          </div>
+
+          <div class="hd hd-iss">体征异常</div>
+          <div class="card issc">
+            <div class="iss" id="wIssues"><span class="ok">无异常项</span></div>
+          </div>
+
+          <div class="card assets"><span>资产</span><b id="wUec">—</b></div>
         </div>
       </div>
+
+      <!-- level>=1 时整屏红光告警边（App 用 hitTestBehavior(None) 不挡操作） -->
+      <div class="walk-glow" id="wGlow"></div>
     </section>
   </main>
 
-  <!-- ============ 底栏状态行（对应 App 最下面那行 // 提示）============ -->
-  <div class="statusline"><span class="sl">//</span><span id="statusText">正在连接…</span></div>
+  <!-- ============ 底栏状态行（对应 App 最下面那行 // 提示 + 表情按钮）============ -->
+  <div class="statusline">
+    <span class="sl">//</span><span id="statusText">正在连接…</span>
+    <button class="emote-btn" id="btnEmote" type="button" hidden>
+      <b>表情</b><small>EMOTE</small><i>长按</i>
+    </button>
+  </div>
 
 <!-- 下面这些浮层都留在 .app 内：PC 上面板是居中定比例的，
      浮层如果挂在 body 上就会跑到黑边里去（App 里它们也在面板范围内） -->
@@ -127,17 +157,20 @@
   </div>
 </div>
 
-<!-- ============ 表情轮盘 ============ -->
+<!-- ============ 表情轮盘（8 格/页环形，对齐 App emoteWheel） ============ -->
 <div class="wheel" id="wheel" hidden>
   <div class="wheel-mask" id="wheelMask"></div>
   <div class="wheel-box">
     <div class="wheel-hd">
-      <span>表情轮盘</span><small>左右滑动翻页</small>
+      <span>表情轮盘</span><small>滑动翻页</small>
       <span class="grow"></span><em id="wheelPage">1 / 1</em>
     </div>
-    <div class="wheel-grid" id="wheelGrid"></div>
+    <div class="wheel-stage">
+      <div class="wheel-ring" id="wheelGrid"></div>
+      <div class="wheel-center"><b>表情 <em id="wheelPageC">1</em></b><small id="wheelPageN">/ 1</small></div>
+    </div>
     <div class="wheel-dots" id="wheelDots"></div>
-    <small class="hint">点空白关闭</small>
+    <small class="hint">左右滑动翻页 · 点空白关闭</small>
   </div>
 </div>
 

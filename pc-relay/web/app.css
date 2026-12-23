@@ -381,38 +381,62 @@ body { -webkit-user-select: none; user-select: none; }
 
 .walk {
   flex-direction: column;
-  padding: 6px;
+  padding: 8px 8px 4px;
   gap: 6px;
   overflow: hidden;
 }
 
+/* ---------------- 顶条：一层定位信息（对齐 NormalMode.build 的顶 Row）---------------- */
 .walk-head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: 10px;
+  padding: 5px 10px;
   background: #080D12;
   border: 1px solid #141E26;
   font-size: 9px;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
 }
-.walk-head .seq { color: var(--off); }
-.walk-head b { font-size: 11px; font-weight: 500; color: var(--text); }
-.walk-head .alert { color: var(--warn); font-size: 10px; }
-.walk-head .alert.hot { color: var(--bad); }
+.walk-head .seq { color: var(--off); flex: 0 0 auto; }
+.walk-head b {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  max-width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+}
+.walk-head .alert {
+  color: var(--warn);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+}
+.walk-head .alert.hot { color: var(--bad); animation: hb 1.1s ease-in-out infinite; }
+@keyframes hb { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 
-#wJuris { color: var(--ship); }
-#wJuris.gov { color: var(--normal); }
+#wJuris { color: var(--ship); flex: 0 0 auto; }
+#wJuris.ok { color: var(--ok); }
+#wJuris.gov { color: var(--warn); }
+#wAir { flex: 0 0 auto; }
 #wAir.ok { color: var(--ok); }
 #wAir.bad { color: var(--bad); }
+#wSystem, #wArmistice, #wPlayer { color: var(--dim); flex: 0 0 auto; }
+#wPlayer { overflow: hidden; text-overflow: ellipsis; max-width: 18%; }
 
+/* ---------------- 三列 28 / 44 / 28 ---------------- */
 .walk-body {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  align-items: flex-start;
   gap: 8px;
+  overflow: hidden;
 }
 
 .wcol {
@@ -420,72 +444,76 @@ body { -webkit-user-select: none; user-select: none; }
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
 }
-.wcol.vitals { flex: 28 1 0; }
-.wcol.center { flex: 44 1 0; align-items: center; justify-content: center; gap: 6px; }
-.wcol.env { flex: 28 1 0; }
+.wcol.vitals { flex: 28 1 0; align-self: stretch; }
+.wcol.center { flex: 44 1 0; align-self: stretch; align-items: center; }
+.wcol.env { flex: 28 1 0; align-self: stretch; }
 
 .hd {
+  flex: 0 0 auto;
   font-size: 9px;
   color: var(--dim);
   letter-spacing: 1px;
   padding: 0 2px 4px;
 }
 
-/* 体征条 */
+/* ---------------- 体征条：卡片内两行（主名+副标+值 / 条）---------------- */
 .vbar {
-  display: grid;
-  grid-template-columns: 34px 1fr 34px;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 0;
+  flex: 0 0 auto;
+  padding: 7px 10px 8px;
+  margin-bottom: 5px;
+  background: #0A1015;
+  border: 1px solid #16202A;
 }
-.vbar span { font-size: 9px; color: var(--dim); }
-.vbar em {
-  font-style: normal;
-  font-size: 10px;
+.vbar .vb { display: flex; align-items: baseline; gap: 6px; }
+.vbar .vb span { font-size: 11px; color: var(--text); }
+.vbar .vb small { font-size: 7px; color: var(--dim); letter-spacing: 0.5px; }
+.vbar .vb b {
+  margin-left: auto;
+  font-size: 17px;
+  font-weight: 300;
+  line-height: 1;
   color: var(--text);
-  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.vbar i {
-  position: relative;
-  display: block;
+.vbar .track {
   height: 7px;
-  background: #10171E;
-  border-radius: 1px;
+  margin-top: 5px;
+  background: #151D25;
   overflow: hidden;
 }
-.vbar i b {
-  position: absolute;
-  inset: 0 auto 0 0;
+.vbar .track b {
+  display: block;
+  height: 100%;
   width: 0;
   background: var(--ok);
   transition: width 160ms linear;
 }
 
-.vbar.good em { color: var(--ok); }
-.vbar.warn i b { background: var(--warn); }
-.vbar.warn em { color: var(--warn); }
-.vbar.bad i b { background: var(--bad); }
-.vbar.bad em { color: var(--bad); }
+.vbar.warn .track b { background: var(--warn); }
+.vbar.warn .vb b { color: var(--warn); }
+.vbar.bad .track b { background: var(--bad); }
+.vbar.bad .vb b { color: var(--bad); }
+.vbar[data-k="ox"] .track b { background: var(--ship); }
+.vbar[data-k="ox"].warn .track b { background: var(--warn); }
+.vbar[data-k="food"] .track b { background: #C79A4B; }
+.vbar[data-k="water"] .track b { background: #8B7BE8; }
 
-.vbar[data-k="ox"] i b { background: var(--ship); }
-.vbar[data-k="food"] i b { background: #C79A4B; }
-.vbar[data-k="water"] i b { background: #8B7BE8; }
-
-.duo { display: flex; gap: 8px; margin-top: 6px; }
+.duo { display: flex; gap: 8px; flex: 0 0 auto; }
 .duo .box {
   flex: 1 1 0;
-  padding: 4px 6px;
+  padding: 6px 8px;
   background: #0A1015;
   border: 1px solid #16202A;
   min-width: 0;
 }
 .duo .box span { display: block; font-size: 9px; color: var(--dim); }
-.duo .box b { display: block; font-size: 15px; font-weight: 500; color: var(--text); }
+.duo .box b { display: block; font-size: 15px; font-weight: 400; color: var(--text); line-height: 1.2; }
+.duo .box b.warn { color: var(--warn); }
 .duo .box b.bad { color: var(--bad); }
 
-/* 中间同心环 */
+/* ---------------- 中间四层体征环 + 中心 HP ---------------- */
 .ring-wrap {
   position: relative;
   flex: 1 1 auto;
@@ -507,61 +535,144 @@ body { -webkit-user-select: none; user-select: none; }
   justify-content: center;
   pointer-events: none;
 }
-.hpbig b { font-size: clamp(28px, 8vmin, 44px); font-weight: 300; line-height: 1; color: var(--ok); }
-.hpbig small { font-size: 8px; color: var(--off); letter-spacing: 2px; margin-top: 2px; }
-.hpbig em { font-style: normal; font-size: 12px; letter-spacing: 2px; margin-top: 3px; color: var(--ok); }
+.hpbig b {
+  font-size: var(--hp-size, 40px);
+  font-weight: 300;
+  line-height: 1;
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
+}
+.hpbig small { font-size: 8px; color: var(--off); letter-spacing: 2px; margin-top: 4px; }
+.hpbig em { font-style: normal; font-size: 12px; letter-spacing: 2px; margin-top: 4px; color: var(--ok); }
 
-.tags {
+/* 状态行：8px 标 + 9px 胶囊（高 26） */
+.wstate {
   flex: 0 0 auto;
+  height: 26px;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  flex-wrap: wrap;
-  font-size: 9px;
-  max-height: 30px;
   overflow: hidden;
 }
+.wstate .lb { font-size: 8px; color: var(--off); letter-spacing: 1px; flex: 0 0 auto; }
+
+.tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: 9px;
+}
 .tags span {
-  padding: 2px 6px;
+  padding: 3px 6px;
   border-radius: 2px;
   color: var(--text);
   background: rgba(255, 255, 255, 0.05);
+  white-space: nowrap;
 }
 .tags span.ok { color: var(--ok); background: rgba(61, 220, 151, 0.10); }
 .tags span.warn { color: var(--warn); background: rgba(245, 197, 66, 0.08); }
 .tags span.bad { color: var(--bad); background: rgba(255, 92, 92, 0.10); }
 
-.emote-entry {
+/* ---------------- 右列卡片 ---------------- */
+.card {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 6px 18px;
-  background: var(--card2);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
+  background: #0A1015;
+  border: 1px solid #16202A;
+  min-width: 0;
 }
-.emote-entry b { font-size: 11px; font-weight: 500; }
-.emote-entry small { font-size: 8px; color: var(--dim); }
 
-/* 环境 / 资产 */
+.envc { padding: 3px 10px; }
 .kv {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 2px;
+  padding: 4px 0;
   border-bottom: 1px solid #141E26;
 }
+.kv.last { border-bottom: 0; }
 .kv span { font-size: 9px; color: var(--dim); }
-.kv b { font-size: 12px; font-weight: 500; color: var(--text); }
+.kv b {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 .kv b.ok { color: var(--ok); }
 .kv b.warn { color: var(--warn); }
 .kv b.bad { color: var(--bad); }
+
+/* 当前合同 */
+.ctr { padding: 7px 10px 8px; margin-bottom: 5px; }
+.ctr b {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctr small {
+  display: block;
+  font-size: 9px;
+  color: var(--dim);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctr .row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 9px;
+  color: var(--accent);
+}
+.ctr .row em { font-style: normal; color: var(--dim); }
+
+/* 体征异常（占满剩余高度） */
+.issc {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 7px 10px;
+  margin-bottom: 5px;
+  overflow: hidden;
+}
+.iss { display: flex; flex-direction: column; gap: 3px; font-size: 9px; }
+.iss span { color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iss span.bad { color: var(--bad); }
+.iss span.ok { color: var(--ok); }
+
+.assets {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+}
+.assets span { font-size: 9px; color: var(--dim); }
+.assets b { font-size: 11px; font-weight: 500; color: var(--ok); font-variant-numeric: tabular-nums; }
+
+/* 红光告警边（不挡操作） */
+.walk-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 0 solid transparent;
+  opacity: 0;
+  z-index: 4;
+}
+.walk-glow.lv1 { border: 2px solid var(--warn); opacity: 0.3; animation: glow1 1.6s ease-in-out infinite; }
+.walk-glow.lv2 { border: 4px solid var(--bad); opacity: 0.85; animation: glow2 1.1s ease-in-out infinite; }
+@keyframes glow1 { 0%, 100% { opacity: 0.4; } 50% { opacity: 0.12; } }
+@keyframes glow2 { 0%, 100% { opacity: 0.85; } 50% { opacity: 0.3; } }
 
 /* ============================================================ 底栏 */
 
@@ -582,6 +693,40 @@ body { -webkit-user-select: none; user-select: none; }
 }
 .statusline .sl { color: var(--accent-dim); }
 .statusline.flash span:last-child { color: var(--accent); }
+
+/* 步行时底栏加高到 42 并让出表情按钮（App 的底条 Row 高 42） */
+html.walkmode .statusline {
+  height: 42px;
+  font-size: 9px;
+  padding: 0 10px;
+  gap: 8px;
+  align-items: center;
+}
+html.walkmode #statusText { overflow: hidden; text-overflow: ellipsis; }
+
+.emote-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 4px 14px;
+  background: #141B23;
+  border: 1px solid var(--normal-dim, #14546A);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.15;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+.emote-btn b { font-size: 11px; font-weight: 500; }
+.emote-btn small { font-size: 7px; color: var(--dim); letter-spacing: 0.5px; }
+.emote-btn i { font-style: normal; font-size: 7px; color: var(--off); }
+.emote-btn:active { background: #1B242E; }
 
 /* ============================================================ 启动遮罩 */
 
@@ -636,7 +781,7 @@ body { -webkit-user-select: none; user-select: none; }
 
 /* ============================================================ 表情轮盘 */
 
-.wheel { position: absolute; inset: 0; z-index: 70; }
+.wheel { position: absolute; inset: 0; z-index: 70; touch-action: none; }
 .wheel-mask { position: absolute; inset: 0; background: rgba(3, 6, 9, 0.86); }
 
 .wheel-box {
@@ -644,41 +789,67 @@ body { -webkit-user-select: none; user-select: none; }
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(320px, 88vw);
-  padding: 10px 12px;
+  width: min(318px, 92vw);
+  padding: 12px 12px 8px;
   background: #070C11;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid #1E2A36;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  touch-action: none;
 }
 .wheel-hd { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--normal); letter-spacing: 1px; }
 .wheel-hd small { font-size: 8px; color: var(--off); letter-spacing: 0; }
 .wheel-hd em { font-style: normal; font-size: 10px; color: var(--text); }
 
-.wheel-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+/* 280×280 环形舞台：8 格绕圆心 (140,140)、半径 94（尺寸按容器比例在 JS 里算） */
+.wheel-stage {
+  position: relative;
+  width: min(280px, 76vw);
+  height: min(280px, 76vw);
+  margin: 0 auto;
+  touch-action: none;
 }
-.wheel-grid button {
+.wheel-ring { position: absolute; inset: 0; will-change: transform, opacity; }
+.wheel-ring button {
+  position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  height: 42px;
   background: #0E151C;
   border: 1px solid #1B2833;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--text);
   font: inherit;
+  line-height: 1.15;
+  padding: 0;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.wheel-grid button b { font-size: 12px; font-weight: 500; }
-.wheel-grid button em { font-style: normal; font-size: 7px; color: var(--off); }
-.wheel-grid button.flash { background: var(--normal-dim); border-color: var(--normal); }
+.wheel-ring button b { font-size: 11px; font-weight: 500; }
+.wheel-ring button em { font-style: normal; font-size: 7px; color: var(--off); }
+.wheel-ring button.flash { background: var(--normal-dim); border-color: var(--normal); }
+.wheel-ring button:disabled { opacity: 0.25; }
+
+.wheel-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
+  color: var(--dim);
+}
+.wheel-center b { font-size: 10px; font-weight: 500; color: var(--text); }
+.wheel-center b em { font-style: normal; color: var(--normal); }
+.wheel-center small { font-size: 9px; color: var(--off); }
 
 .wheel-dots { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .wheel-dots i {
@@ -815,25 +986,74 @@ html.wide.short .statusline { height: 12px; }
 /* ============================================================ 矮横屏的步行面板
    面板锁成 2.15:1 后，实际高度常常只有 200~380px（PC 小窗、手机横屏都一样），
    按比例压一档字号，保证三列一屏装下、不出滚动条。 */
-html.wide.short .walk-head { padding: 2px 6px; font-size: 8px; gap: 6px; }
+html.wide.short .walk { padding: 4px; gap: 3px; }
+html.wide.short .walk-head { padding: 2px 8px; font-size: 8px; gap: 7px; }
 html.wide.short .walk-head b { font-size: 10px; }
 html.wide.short .walk-head .alert { font-size: 9px; }
 html.wide.short .walk-body { gap: 6px; }
-html.wide.short .hd { font-size: 8px; padding-bottom: 2px; letter-spacing: 0.5px; }
-html.wide.short .vbar { padding: 1.5px 0; gap: 4px; grid-template-columns: 30px 1fr 30px; }
-html.wide.short .vbar span { font-size: 8px; }
-html.wide.short .vbar em { font-size: 9px; }
-html.wide.short .vbar i { height: 6px; }
-html.wide.short .duo { margin-top: 3px; gap: 5px; }
-html.wide.short .duo .box { padding: 2px 5px; }
-html.wide.short .duo .box span { font-size: 8px; }
-html.wide.short .duo .box b { font-size: 12px; }
-html.wide.short .kv { padding: 1px 2px; font-size: 9px; }
+html.wide.short .hd { font-size: 8px; padding: 0 2px 1px; letter-spacing: 0.5px; line-height: 1.1; }
+html.wide.short .vbar { padding: 3px 8px 4px; margin-bottom: 3px; }
+html.wide.short .vbar .vb { gap: 5px; }
+html.wide.short .vbar .vb span { font-size: 10px; }
+html.wide.short .vbar .vb b { font-size: 13px; }
+html.wide.short .vbar .track { height: 5px; margin-top: 3px; }
+html.wide.short .duo { gap: 5px; }
+html.wide.short .duo .box { padding: 2px 6px; }
+html.wide.short .duo .box span { font-size: 8px; line-height: 1.1; }
+html.wide.short .duo .box b { font-size: 11px; }
+html.wide.short .envc { padding: 0 8px; }
+html.wide.short .kv { padding: 0; line-height: 1.2; }
+html.wide.short .kv span { font-size: 8px; }
 html.wide.short .kv b { font-size: 10px; }
-html.wide.short .tags { font-size: 8px; max-height: 18px; gap: 4px; }
-html.wide.short .emote-entry { padding: 3px 12px; }
-html.wide.short .emote-entry b { font-size: 10px; }
-html.wide.short .wcol.center { gap: 3px; }
+html.wide.short .ctr { padding: 3px 8px 4px; margin-bottom: 3px; }
+html.wide.short .ctr b { font-size: 9px; }
+html.wide.short .ctr small { font-size: 8px; margin-top: 1px; }
+html.wide.short .ctr .row { margin-top: 1px; font-size: 8px; }
+html.wide.short .issc { padding: 3px 8px; margin-bottom: 3px; min-height: 22px; }
+html.wide.short .iss { font-size: 8px; gap: 1px; }
+html.wide.short .assets { padding: 3px 8px; }
+html.wide.short .assets span { font-size: 8px; }
+html.wide.short .assets b { font-size: 10px; }
+html.wide.short .wstate { height: 18px; }
+html.wide.short .tags { font-size: 8px; gap: 4px; }
+html.wide.short .tags span { padding: 1px 5px; }
+html.walkmode.wide.short .statusline { height: 32px; }
+html.walkmode.wide.short .emote-btn { padding: 2px 11px; }
+html.walkmode.wide.short .emote-btn i { display: none; }
+
+/* 面板高度 < 300（PC 上把窗口拖得很窄时会这样）：再压一档，保证右列三块都装得下 */
+html.wide.short.nano .walk-head { padding: 2px 6px; font-size: 7px; gap: 5px; }
+html.wide.short.nano .walk-head b { font-size: 9px; }
+html.wide.short.nano .walk-head .alert { font-size: 8px; }
+html.wide.short.nano .hd { font-size: 7px; padding: 0; letter-spacing: 0; line-height: 1.2; }
+html.wide.short.nano .vbar { padding: 3px 7px 4px; margin-bottom: 1px; }
+html.wide.short.nano .vbar .vb span { font-size: 10px; }
+html.wide.short.nano .vbar .vb small { font-size: 6px; }
+html.wide.short.nano .vbar .vb b { font-size: 13px; }
+html.wide.short.nano .vbar .track { height: 4px; margin-top: 2px; }
+html.wide.short.nano .duo { gap: 4px; }
+html.wide.short.nano .duo .box { padding: 2px 5px; }
+html.wide.short.nano .duo .box span { font-size: 7px; line-height: 1.15; }
+html.wide.short.nano .duo .box b { font-size: 11px; line-height: 1.15; }
+html.wide.short.nano .envc { padding: 0 6px; }
+html.wide.short.nano .kv { line-height: 1.3; padding: 0; }
+html.wide.short.nano .kv span { font-size: 7px; }
+html.wide.short.nano .kv b { font-size: 9px; }
+html.wide.short.nano .ctr { padding: 3px 6px 4px; margin-bottom: 1px; }
+html.wide.short.nano .ctr b { font-size: 8px; line-height: 1.3; }
+html.wide.short.nano .ctr small { font-size: 7px; line-height: 1.3; margin-top: 1px; }
+html.wide.short.nano .ctr .row { font-size: 7px; line-height: 1.3; margin-top: 1px; }
+/* 极矮面板下异常项已在中间「状态」行显示，这里整块收掉，把高度让给资产行 */
+html.wide.short.nano .issc, html.wide.short.nano .hd-iss { display: none; }
+html.wide.short.nano .assets { padding: 2px 6px; }
+html.wide.short.nano .assets span { font-size: 7px; }
+html.wide.short.nano .assets b { font-size: 9px; }
+html.wide.short.nano .wstate { height: 16px; }
+html.wide.short.nano .tags { font-size: 7px; gap: 3px; }
+html.wide.short.nano .tags span { padding: 1px 4px; }
+html.wide.short.nano.walkmode .statusline { height: 28px; font-size: 8px; }
+html.wide.short.nano.walkmode .emote-btn { padding: 1px 10px; }
+html.wide.short.nano.walkmode .emote-btn small { display: none; }
 
 /* ============================================================ 竖屏提示
    只在面板本身是竖的（手机没横过来）时出现；PC 上面板被锁成 2.15:1，永远不触发。 */

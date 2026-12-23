@@ -196,7 +196,7 @@ struct Index {
         .fontColor(Pal.SHIP)
         .fontWeight(FontWeight.Medium)
         .letterSpacing(4)
-      Text('星际公民 · 手机座舱面板')
+      Text('遥测 · 手机座舱面板')
         .fontSize(11)
         .fontColor(Pal.DIM)
         .margin({ top: 6 })
