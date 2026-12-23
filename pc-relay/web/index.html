@@ -2,182 +2,169 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>StantonLink</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#05070A">
-<meta name="color-scheme" content="dark">
-<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="StantonLink">
-<meta name="description" content="星际公民外置座舱面板：连本地中继读遥测与下发开关动作。">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png" sizes="192x192">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="app.css">
+<meta name="mobile-web-app-capable" content="yes">
+<title>StantonLink</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" href="./icon-192.png">
+<link rel="stylesheet" href="./app.css">
 </head>
 <body>
+<div class="app">
 
-<div class="app" id="app">
-
+  <!-- ============ 顶栏：和 App 的舰桥抬头同构（舰桥 / 模式胶囊 / 环名 / 链路柱 / 船名 / 设置）============ -->
   <header class="topbar">
-    <div class="badge" id="badge"><i></i><span id="modeLabel">连接中</span></div>
-    <div class="ident">
-      <b id="identMain">—</b>
-      <small id="identSub">—</small>
-    </div>
-    <div class="link">
-      <span class="lk" id="lRtt" title="链路往返时延">RTT --</span>
-      <span class="lk" id="lAge" title="最后一帧数据的年龄">AGE --</span>
-      <span class="lk" id="lHz" title="实际接收频率">-- Hz</span>
-    </div>
-    <button class="icon-btn" id="btnCfg" aria-label="设置">⚙</button>
+    <span class="bridge"><i id="bridgeDot"></i>舰桥</span>
+    <button class="pill" id="modePill" type="button">
+      <i id="pillDot"></i>
+      <span id="modeLabel">连接中</span>
+      <small id="modeSub"></small>
+    </button>
+    <span class="tag" id="ringTag">飞行 · FLIGHT</span>
+    <span class="note" id="note"></span>
+    <span class="master" id="masterWord"></span>
+    <span class="grow"></span>
+    <span class="bars" id="lagBars"><i></i><i></i><i></i></span>
+    <span class="lk" id="linkText">离线</span>
+    <span class="lk dim" id="lHz">-- Hz</span>
+    <span class="ship" id="shipName"></span>
+    <button class="set" id="btnCfg" type="button">设置</button>
   </header>
 
   <main class="stage" id="stage">
 
-    <!-- ============ 飞行面板 ============ -->
-    <section class="view" id="vShip">
-      <div class="col sh-col">
-        <div class="card shield-card">
-          <div class="card-hd"><span>护盾</span><em id="shieldType">—</em></div>
-          <div class="shield" id="shieldDial">
-            <div class="face f-front"><i></i><span>前</span></div>
-            <div class="face f-left"><i></i><span>左</span></div>
-            <div class="face f-right"><i></i><span>右</span></div>
-            <div class="face f-back"><i></i><span>后</span></div>
-            <div class="shield-hub"><b id="shieldPct">0</b><small>%</small></div>
-          </div>
-          <div class="kv"><span>船体完整性</span><b id="hullPct">—</b></div>
-          <div class="kv"><span>护盾发生器</span><b id="pwShdTxt">—</b></div>
-        </div>
-
-        <div class="card">
-          <div class="card-hd"><span>通报灯</span><em>ANNUNCIATOR</em></div>
-          <div class="ann" id="annGrid"></div>
-        </div>
-      </div>
-
-      <div class="col col-center">
-        <div class="card">
-          <div class="card-hd"><span>电力</span><em>POWER</em></div>
-          <div class="tri" id="triPower">
-            <button class="tri-btn" data-pw="wpn"><b>武器</b><em>WPN</em></button>
-            <button class="tri-btn" data-pw="shd"><b>护盾</b><em>SHD</em></button>
-            <button class="tri-btn" data-pw="eng"><b>引擎</b><em>ENG</em></button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-hd"><span>操控</span><em id="actHint">轻触即发</em></div>
-          <div class="acts" id="actGrid"></div>
-        </div>
-
-        <div class="card qdrive" id="qCard">
-          <div class="card-hd"><span>量子航行</span><em id="qState">—</em></div>
-          <div class="q-bar"><i id="qSpool"></i></div>
-          <div class="kv"><span>目的地</span><b id="qDest">—</b></div>
-        </div>
-      </div>
-
-      <div class="col inst-col">
-        <div class="card">
-          <div class="card-hd"><span>仪表</span><em>INSTRUMENTS</em></div>
-          <div class="inst" id="instGrid"></div>
-        </div>
-        <div class="card">
-          <div class="card-hd"><span>推进剂</span><em>FUEL · BOOST</em></div>
-          <div class="fuel" id="fuelGrid"></div>
-        </div>
-        <div class="card">
-          <div class="card-hd"><span>飞行构型</span><em>CONFIG</em></div>
-          <div class="kv"><span>起落架</span><b id="stGear">—</b></div>
-          <div class="kv"><span>主模式</span><b id="stMaster">—</b></div>
-          <div class="kv"><span>耦合</span><b id="stCoupled">—</b></div>
-          <div class="kv"><span>船灯</span><b id="stLights">—</b></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ 步行面板 ============ -->
-    <section class="view" id="vNormal">
-      <div class="col">
-        <div class="card">
-          <div class="card-hd"><span>体征</span><em>VITALS</em></div>
-          <div class="vitals" id="vitalsGrid"></div>
-        </div>
-      </div>
-      <div class="col col-center">
-        <div class="card">
-          <div class="card-hd"><span>环境</span><em>ENVIRONMENT</em></div>
-          <div class="kv"><span>外部温度</span><b id="nExtTemp">—</b></div>
-          <div class="kv"><span>舱压</span><b id="nPressure">—</b></div>
-          <div class="kv"><span>环境辐射</span><b id="nRad">—</b></div>
-          <div class="kv"><span>大气</span><b id="nBreathable">—</b></div>
-          <div class="kv"><span>停战区</span><b id="nArmistice">—</b></div>
-          <div class="kv"><span>管辖</span><b id="nJurisdiction">—</b></div>
-        </div>
-        <div class="card">
-          <div class="card-hd"><span>表情</span><em>EMOTE</em></div>
-          <div class="acts emote" id="emoteGrid"></div>
-        </div>
-      </div>
-      <div class="col">
-        <div class="card">
-          <div class="card-hd"><span>位置</span><em>LOCATION</em></div>
-          <div class="kv"><span>星系</span><b id="nSystem">—</b></div>
-          <div class="kv"><span>地点</span><b id="nPlace">—</b></div>
-          <div class="kv"><span>信用点</span><b id="nUec">—</b></div>
-          <div class="kv"><span>犯罪等级</span><b id="nCrime">—</b></div>
-        </div>
-        <div class="card">
-          <div class="card-hd"><span>玩家</span><em>PILOT</em></div>
-          <div class="kv"><span>呼号</span><b id="nPlayer">—</b></div>
-          <div class="kv"><span>重力</span><b id="nGravity">—</b></div>
-          <div class="kv"><span>中毒</span><b id="nIntox">—</b></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ 启动 / 断线遮罩 ============ -->
-    <div class="boot" id="boot">
-      <div class="boot-inner">
-        <div class="boot-mark">STANTON<span>LINK</span></div>
-        <div class="boot-line" id="bootText">正在连接本地中继…</div>
-        <div class="boot-addr" id="bootAddr"></div>
-        <button class="boot-btn" id="btnRetry" hidden>立即重试</button>
-        <div class="boot-tip">中继没开？先在这台电脑上双击 StantonLinkRelay.exe</div>
-      </div>
+    <!-- 手机竖屏才出现：面板和 App 一样是横屏做的，竖着看会被压扁 -->
+    <div class="rot-tip" id="rotTip">
+      <b>横过来用</b>
+      <span>这块面板和 App 一样是横屏布局，转一下就正常了</span>
     </div>
 
-    <div class="ping-fx" id="pingFx" aria-hidden="true"></div>
+    <!-- ======================= 飞行：一屏操控台 ======================= -->
+    <section class="view deck" id="vShip">
+      <canvas class="mfd" id="mfd"></canvas>
+      <div class="tiles" id="tileLayer"></div>
+      <div class="scan-fx" id="pingFx"></div>
+    </section>
+
+    <!-- ======================= 步行 ======================= -->
+    <section class="view walk" id="vNormal">
+      <div class="walk-head">
+        <span class="dim" id="wSystem">—</span>
+        <span class="seq">›</span>
+        <b id="wPlace">—</b>
+        <span id="wJuris">—</span>
+        <span class="dim" id="wArmistice">—</span>
+        <span id="wAir">—</span>
+        <span class="grow"></span>
+        <span class="alert" id="wAlert"></span>
+        <span class="dim" id="wPlayer">—</span>
+      </div>
+
+      <div class="walk-body">
+        <!-- 左：生命体征 -->
+        <div class="wcol vitals">
+          <div class="hd">生命体征</div>
+          <div class="vbar" data-k="hp"><span>生命</span><i><b></b></i><em>—</em></div>
+          <div class="vbar" data-k="ox"><span>血氧</span><i><b></b></i><em>—</em></div>
+          <div class="vbar" data-k="food"><span>饥饿</span><i><b></b></i><em>—</em></div>
+          <div class="vbar" data-k="water"><span>口渴</span><i><b></b></i><em>—</em></div>
+          <div class="duo">
+            <div class="box"><span>体温</span><b id="wTemp">—</b></div>
+            <div class="box"><span>心率</span><b id="wHeart">—</b></div>
+          </div>
+        </div>
+
+        <!-- 中：同心环 + 大 HP -->
+        <div class="wcol center">
+          <div class="ring-wrap" id="ringWrap">
+            <canvas id="ringCv"></canvas>
+            <div class="hpbig">
+              <b id="wHp">—</b>
+              <small>HP</small>
+              <em id="wLevel">—</em>
+            </div>
+          </div>
+          <div class="tags" id="wTags"></div>
+          <button class="emote-entry" id="btnEmote" type="button">
+            <b>表情</b><small>EMOTE</small>
+          </button>
+        </div>
+
+        <!-- 右：环境 / 合同资产 -->
+        <div class="wcol env">
+          <div class="hd">环境生存</div>
+          <div class="kv"><span>外部温度</span><b id="wExtTemp">—</b></div>
+          <div class="kv"><span>舱压 / 气压</span><b id="wPressure">—</b></div>
+          <div class="kv"><span>辐射率</span><b id="wRad">—</b></div>
+          <div class="kv"><span>重力</span><b id="wGravity">—</b></div>
+          <div class="kv"><span>中毒等级</span><b id="wIntox">—</b></div>
+          <div class="hd">资产</div>
+          <div class="kv"><span>余额</span><b id="wUec">—</b></div>
+          <div class="kv"><span>犯罪等级</span><b id="wCrime">—</b></div>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <div class="sheet-mask" id="sheetMask" hidden></div>
-  <aside class="sheet" id="sheet" hidden>
-    <div class="sheet-hd"><span>设置</span><button class="icon-btn" id="btnSheetClose">✕</button></div>
-    <label class="field">
-      <span>中继地址</span>
-      <input id="cfgHost" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="留空＝当前页面所在的电脑">
-    </label>
-    <label class="field">
-      <span>刷新率 <b id="cfgHzVal">15</b> Hz</span>
-      <input id="cfgHz" type="range" min="5" max="20" step="1">
-    </label>
-    <div class="field-row">
-      <button class="ghost-btn" id="btnReconnect">重连</button>
-      <button class="ghost-btn" id="btnReset">恢复默认</button>
-    </div>
-    <p class="sheet-note">
-      地址留空就用当前页面所在的这台电脑，改完点「重连」生效。<br>
-      想当成 App 用：浏览器菜单里选「添加到主屏幕」，之后全屏打开。
-    </p>
-    <div class="sheet-meta" id="sheetMeta"></div>
-  </aside>
+  <!-- ============ 底栏状态行（对应 App 最下面那行 // 提示）============ -->
+  <div class="statusline"><span class="sl">//</span><span id="statusText">正在连接…</span></div>
 
-  <div class="toast" id="toast"></div>
+<!-- 下面这些浮层都留在 .app 内：PC 上面板是居中定比例的，
+     浮层如果挂在 body 上就会跑到黑边里去（App 里它们也在面板范围内） -->
+
+<!-- ============ 启动遮罩 ============ -->
+<div class="boot" id="boot">
+  <div class="boot-box">
+    <b>StantonLink</b>
+    <span id="bootText">正在连接本地中继…</span>
+    <code id="bootAddr">—</code>
+    <button id="btnRetry" type="button" hidden>立即重试</button>
+    <small>手机与电脑要在同一个 WiFi。中继窗口的日志里会打出可访问的地址。</small>
+  </div>
 </div>
 
-<script src="app.js"></script>
+<!-- ============ 表情轮盘 ============ -->
+<div class="wheel" id="wheel" hidden>
+  <div class="wheel-mask" id="wheelMask"></div>
+  <div class="wheel-box">
+    <div class="wheel-hd">
+      <span>表情轮盘</span><small>左右滑动翻页</small>
+      <span class="grow"></span><em id="wheelPage">1 / 1</em>
+    </div>
+    <div class="wheel-grid" id="wheelGrid"></div>
+    <div class="wheel-dots" id="wheelDots"></div>
+    <small class="hint">点空白关闭</small>
+  </div>
+</div>
+
+<!-- ============ 设置 ============ -->
+<div class="sheet-mask" id="sheetMask" hidden></div>
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-hd"><b>设置</b><button id="btnSheetClose" type="button" aria-label="关闭">×</button></div>
+  <label>
+    中继地址
+    <small>留空 = 用当前页面所在的主机，通常不用改</small>
+    <input id="cfgHost" type="text" placeholder="192.168.1.100:28765" autocapitalize="off" autocorrect="off" spellcheck="false">
+  </label>
+  <label>
+    推送频率 <em id="cfgHzVal">15</em> Hz
+    <input id="cfgHz" type="range" min="5" max="20" step="1">
+  </label>
+  <div class="sheet-btns">
+    <button id="btnReconnect" class="primary" type="button">重连</button>
+    <button id="btnReset" type="button">恢复默认</button>
+  </div>
+  <pre class="meta" id="sheetMeta"></pre>
+</div>
+
+<div class="toast" id="toast"></div>
+
+</div><!-- /.app -->
+
+<script src="./app.js"></script>
 </body>
 </html>

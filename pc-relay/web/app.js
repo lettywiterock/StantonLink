@@ -2,13 +2,18 @@
  *
  * 与 HarmonyOS 端共用同一套线协议：
  *   上：hello / ping / cmd
- *   下：welcome / snap / d / pong / ack / actions
+ *   下：welcome / snap / d / pong / ack
+ *
+ * 结构对齐 entry/src/main/ets：
+ *   飞行 = ControlPanel：外围 10 格（起落架/ATC/机翼/耦合 | 主电源/PING/船灯/矿头 | 货舱/引擎）
+ *          + 中心圆盘（刻度 / 四向护盾膜 / 速度火炬 / 三角分电）
+ *   步行 = NormalMode：体征 28 / 同心环 44 / 环境 28，表情走轮盘
+ *   顶栏 = StatusBar + 舰桥抬头：模式胶囊 / 延迟三柱 / 链路文字 / 船名 / 设置
  *
  * 设计取舍：
- *   - 不引框架：整个面板就一张页面 + 一块 DOM，用 60ms 定时器逐字段更新，
- *     比虚拟 DOM 重建更省事，也不会在 20Hz 数据下抖动。
- *   - 不做大号速度数字：沿用手机端结论，数据挂在控件（条/标签）上。
- *   - 断线必须能自己回来：指数退避重连 + 回到前台立即重连。
+ *   - 不引框架：一张页面一块 DOM，60ms 逐字段更新；canvas 只在脏的时候重绘。
+ *   - 不报 RTT 数字（App 也只报三级柱），避免同机 0ms 被误读成"没连上"。
+ *   - 断线自己回来：指数退避重连 + 回到前台立即重连。
  */
 'use strict';
 
@@ -56,8 +61,8 @@
     lights: 'vehicle.state.lightsEnabled',
     doors: 'vehicle.state.doors.openState',
     gear: 'vehicle.state.flight.state.gear',
+    transform: 'vehicle.state.flight.state.transformation',
     vtol: 'vehicle.state.flight.state.vtol',
-    landed: 'vehicle.state.flight.state.isLanded',
     coupled: 'vehicle.state.flight.settings.ifcsCoupled',
     master: 'vehicle.state.masterMode.mode',
     speed: 'vehicle.state.flight.instruments.speed',
@@ -70,7 +75,6 @@
     hFuel: 'vehicle.state.flight.instruments.hydrogenFuel',
     qFuel: 'vehicle.state.flight.instruments.quantumFuel',
     boost: 'vehicle.state.flight.instruments.boost.reserves',
-    boostCrit: 'vehicle.state.flight.instruments.boost.critical',
 
     pwWpn: 'vehicle.state.power.weapons',
     pwShd: 'vehicle.state.power.shieldGenerators',
@@ -88,40 +92,75 @@
   };
 
   const ANN_KEYS = ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'];
-  const ANN_CN = {
-    pwr: '电源', wpn: '武器', thr: '推进', shld: '护盾', cool: '散热',
-    qdrv: '量子', radr: '雷达', prox: '近炸', hit: '受击', misl: '导弹'
-  };
 
   const GEAR_TX = ['未知', '收起', '放下中', '已放下', '收起中'];
-  const MASTER_TX = ['未知', 'NAV', 'SCM', '隐身'];
   const QT_TX = ['未知', '关闭', '待机', '对准中', '跃迁中', '冷却'];
 
-  /** 30 个表情里挑常用的，面板宽度就这么多 */
+  /** 三角的三路：顺序即顶点顺序（上 / 左下 / 右下） */
+  const PW = [
+    { k: 'wpn', flag: P.pwWpn, on: 'v_power_set_weapons_on', off: 'v_power_set_weapons_off', cn: '武器' },
+    { k: 'shd', flag: P.pwShd, on: 'v_power_set_shields_on', off: 'v_power_set_shields_off', cn: '护盾' },
+    { k: 'eng', flag: P.pwEng, on: 'v_power_set_thrusters_on', off: 'v_power_set_thrusters_off', cn: '引擎' }
+  ];
+
+  /** 10 格外壳，顺序 = ControlPanel.slots() 的顺序；文案逐条对齐 App 的 subOf() */
+  const TILES = [
+    { a: 'v_ifcs_vector_decoupling_toggle', cn: '耦合模式', en: 'COUPLED', kind: 1, sub: () => gb(P.coupled, false) ? '耦合' : '解耦' },
+    { a: 'v_toggle_landing_system', cn: '起落架', en: 'GEAR', kind: 0, sub: () => GEAR_TX[gn(P.gear, 0)] || '未知' },
+    { a: 'v_atc_request', cn: '呼叫塔台', en: 'ATC', kind: 0, sub: () => '呼叫' },
+    { a: 'v_transform_cycle', cn: '机翼变形', en: 'WING', kind: 0, sub: () => wingWord() },
+    { a: 'v_set_mining_mode', cn: '矿头', en: 'MINING MODE', kind: 2, sub: () => headOut ? '伸出' : '收起' },
+    { a: 'v_power_toggle', cn: '主电源', en: 'MASTER PWR', kind: 0, sub: () => {
+      const on = (gb(P.pwWpn, true) ? 1 : 0) + (gb(P.pwShd, true) ? 1 : 0);
+      return on === 2 ? '已通电' : (on === 0 ? '未通电' : '部分 ' + on + '/2');
+    } },
+    { a: 'v_invoke_ping', cn: 'PING', en: 'PING', kind: 0, ping: true, sub: () => '声呐' },
+    { a: 'v_lights', cn: '船灯', en: 'LIGHTS', kind: 0, sub: () => gb(P.lights, false) ? '开' : '关' },
+    { a: 'v_toggle_all_doors', cn: '货舱', en: 'CARGO', kind: 3, sub: () => gn(P.doors, 2) === 1 ? '已开' : '已闭' },
+    { a: 'v_power_toggle_thrusters', cn: '引擎', en: 'ENGINES', kind: 4, sub: () => gb(P.pwEng, true) ? '运转' : '停机' }
+  ];
+
+  /** 电力池 10 格：与 App 的 quotas() 完全同一套整数化规则（余数按 W→S→E 补） */
+  const WGT = [1 / 3, 1 / 3, 1 / 3];
+  function quotas() {
+    const q = [0, 0, 0];
+    let used = 0;
+    for (let i = 0; i < 3; i++) { q[i] = Math.floor(WGT[i] * 10); used += q[i]; }
+    let left = 10 - used;
+    while (left > 0) {
+      let pick = 0, best = -2;
+      for (let i = 0; i < 3; i++) {
+        const f = WGT[i] * 10 - q[i];
+        if (f > best + 0.0001) { best = f; pick = i; }
+      }
+      q[pick] += 1; left -= 1;
+    }
+    return q;
+  }
+
+  /** 表情：只用端上已确认存在的动作名，不猜 */
   const EMOTES = [
     { cn: '挥手', en: 'WAVE', a: 'emote_wave' },
     { cn: '问候', en: 'GREET', a: 'emote_greet' },
     { cn: '同意', en: 'AGREE', a: 'emote_agree' },
+    { cn: '反对', en: 'DISAGREE', a: 'emote_disagree' },
     { cn: '敬礼', en: 'SALUTE', a: 'emote_salute' },
     { cn: '鼓掌', en: 'CLAP', a: 'emote_clap' },
     { cn: '欢呼', en: 'CHEER', a: 'emote_cheer' },
-    { cn: '点头', en: 'ATTENTION', a: 'emote_attention' },
+    { cn: '大笑', en: 'LAUGH', a: 'emote_laugh' },
+    { cn: '注意', en: 'ATTENTION', a: 'emote_attention' },
+    { cn: '指点', en: 'POINT', a: 'emote_point' },
     { cn: '过来', en: 'COME', a: 'emote_come' },
-    { cn: '等待', en: 'WAIT', a: 'emote_wait' },
-    { cn: '大笑', en: 'LAUGH', a: 'emote_laugh' }
+    { cn: '等待', en: 'WAIT', a: 'emote_wait' }
   ];
-
-  const PW_MAP = {
-    wpn: { flag: P.pwWpn, on: 'v_power_set_weapons_on', off: 'v_power_set_weapons_off' },
-    shd: { flag: P.pwShd, on: 'v_power_set_shields_on', off: 'v_power_set_shields_off' },
-    eng: { flag: P.pwEng, on: 'v_power_set_thrusters_on', off: 'v_power_set_thrusters_off' }
-  };
+  const EMOTE_PER_PAGE = 6;
 
   const HOLD_MS = 280;      // 模式迟滞，跟手机端一致
-  const RENDER_MS = 60;     // UI 刷新节流
+  const RENDER_MS = 60;
   const STALE_MS = 1600;
   const LOST_MS = 4500;
   const PING_CD = 1500;
+  const LONG_MS = 900;      // 三角长按 = PING
 
   // ================================================================ 小工具
 
@@ -131,27 +170,20 @@
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function fmt(v, d) { return isNum(v) ? v.toFixed(d) : '--'; }
   function clamp01(v) { return v > 0 ? (v > 1 ? 1 : v) : 0; }
-  function pct(v) { return (clamp01(v) * 100).toFixed(0) + '%'; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
-  /** 只在值真的变了才写 DOM，避免 60ms 一次的无谓重排 */
   function setTxt(el, v) {
     if (el && el.__t !== v) { el.textContent = v; el.__t = v; }
   }
   function setCls(el, name, on) {
     if (!el) { return; }
     if (el.__c === undefined) { el.__c = {}; }
-    if (el.__c[name] !== on) {
-      el.classList.toggle(name, !!on);
-      el.__c[name] = on;
-    }
+    if (el.__c[name] !== on) { el.classList.toggle(name, !!on); el.__c[name] = on; }
   }
   function setVar(el, k, v) {
     if (!el) { return; }
     if (el.__v === undefined) { el.__v = {}; }
-    if (el.__v[k] !== v) {
-      el.style.setProperty(k, v);
-      el.__v[k] = v;
-    }
+    if (el.__v[k] !== v) { el.style.setProperty(k, v); el.__v[k] = v; }
   }
 
   // ================================================================ 数据仓
@@ -175,18 +207,14 @@
       if (!arr) { return; }
       for (let i = 0; i < arr.length; i++) { map.set(arr[i].k, arr[i].v); }
     };
-    put(f.n, D.n);
-    put(f.s, D.s);
-    put(f.b, D.b);
+    put(f.n, D.n); put(f.s, D.s); put(f.b, D.b);
   }
 
   // ================================================================ 配置
 
   const DEF = { host: '', hz: 15 };
   let cfg = Object.assign({}, DEF);
-  try {
-    cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('sl.cfg') || '{}'));
-  } catch (e) { /* 坏数据就当没有 */ }
+  try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('sl.cfg') || '{}')); } catch (e) { /* 坏数据当没有 */ }
   cfg.hz = Math.max(5, Math.min(20, Number(cfg.hz) || 15));
 
   function saveCfg() {
@@ -196,7 +224,7 @@
   function normHost(h) {
     let v = String(h || '').trim().replace(/^wss?:\/\//i, '').replace(/\/.*$/, '');
     if (!v) { return location.host; }
-    if (v.indexOf(':') < 0) { v += ':' + (location.port || '8765'); }
+    if (v.indexOf(':') < 0) { v += ':' + (location.port || '28765'); }
     return v;
   }
 
@@ -208,22 +236,9 @@
   // ================================================================ 链路
 
   const L = {
-    ws: null,
-    state: 'off',      // off | connecting | online
-    everOn: false,
-    rtt: 0,
-    lastAt: 0,
-    rxCount: 0,
-    rxHz: 0,
-    lastHzAt: 0,
-    seq: 0,
-    gap: 0,
-    frames: 0,
-    retry: 0,
-    retryTimer: 0,
-    hzSrv: 0,
-    ver: 0,
-    url: ''
+    ws: null, state: 'off', everOn: false,
+    rtt: -1, lastAt: 0, rxCount: 0, rxHz: 0, lastHzAt: 0,
+    seq: 0, gap: 0, frames: 0, retry: 0, retryTimer: 0, hzSrv: 0, ver: 0, url: ''
   };
 
   const pending = new Map();
@@ -241,20 +256,14 @@
     pending.clear();
 
     let ws;
-    try {
-      ws = new WebSocket(L.url);
-    } catch (e) {
-      scheduleRetry();
-      return;
-    }
+    try { ws = new WebSocket(L.url); } catch (e) { scheduleRetry(); return; }
     L.ws = ws;
 
     ws.onopen = () => {
       L.state = 'online';
       L.everOn = true;
-      L.retry = 0;
-      L.seq = 0;
-      L.gap = 0;
+      L.retry = 0; L.seq = 0; L.gap = 0;
+      L.rtt = -1;
       ws.send(JSON.stringify({ op: 'hello', ver: 1, hz: cfg.hz, want: ['vitals', 'ship'] }));
       toast('已连上中继 · ' + normHost(cfg.host));
     };
@@ -274,11 +283,18 @@
         D.n.clear(); D.s.clear(); D.b.clear();
         applyFrame(f);
         trackSeq(f.seq);
+        mfdDirty = true;
       } else if (f.op === 'd') {
         applyFrame(f);
         trackSeq(f.seq);
+        mfdDirty = true;
       } else if (f.op === 'pong') {
-        L.rtt = Math.max(0, Date.now() - f.ts);
+        // 用 performance 时钟算发送到收到的差值：同机回环真的是 0.x ms，
+        // 拿 Date.now() 相减会被取整成 0，看起来像"没通"。
+        if (pingSentAt > 0) {
+          const dt = now() - pingSentAt;
+          if (dt >= 0 && dt < 5000) { L.rtt = Math.round(dt * 10) / 10; }
+        }
       } else if (f.op === 'ack') {
         onAck(f);
       }
@@ -287,12 +303,10 @@
     ws.onclose = () => {
       L.state = 'off';
       L.ws = null;
+      L.rtt = -1;
       scheduleRetry();
     };
-
-    ws.onerror = () => {
-      // onclose 一定会跟着来，这里不重复处理
-    };
+    ws.onerror = () => { /* onclose 会跟着来 */ };
   }
 
   function trackSeq(seq) {
@@ -304,34 +318,29 @@
   function scheduleRetry() {
     if (L.retryTimer) { return; }
     L.retry++;
-    // 1s → 1.6s → 2.6s → 4s 封顶，别把手机电池和路由器折腾坏
     const wait = Math.min(8000, Math.round(1000 * Math.pow(1.6, Math.min(4, L.retry - 1))));
-    L.retryTimer = setTimeout(() => {
-      L.retryTimer = 0;
-      connect();
-    }, wait);
+    L.retryTimer = setTimeout(() => { L.retryTimer = 0; connect(); }, wait);
   }
 
-  // 心跳：2s 一次，用来算 RTT（数据的"新鲜度"另由 lastAt 判断）
+  // 心跳：2s 一次。ts 用 Date.now()（服务端原样回传），但 RTT 用 performance.now 差值算，
+  // 这样同一台机器上 0.x ms 也能显示，不会因为四舍五入成 0 而被当成"没通"。
+  let pingSentAt = 0;
   setInterval(() => {
     if (L.ws && L.ws.readyState === 1) {
+      pingSentAt = now();
       try { L.ws.send(JSON.stringify({ op: 'ping', ts: Date.now() })); } catch (e) { /* 忽略 */ }
     }
   }, 2000);
 
-  // 回到前台立刻重连 + 立刻重算频率
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       L.lastHzAt = now();
       if (!L.ws || L.ws.readyState > 1) { connect(); }
     }
   });
-
   window.addEventListener('online', () => { if (!L.ws) { connect(); } });
 
-  function linkAge() {
-    return L.lastAt ? now() - L.lastAt : 1e9;
-  }
+  function linkAge() { return L.lastAt ? now() - L.lastAt : 1e9; }
 
   function linkState() {
     if (!L.ws) { return 'off'; }
@@ -346,11 +355,21 @@
 
   const M = { stable: 0, cand: 0, since: 0 };   // 0 BOOT / 1 NORMAL / 2 SHIP
 
+  // 调试用：URL 带 ?force=ship / ?force=walk 时钉住视图，
+  // 不传就跟游戏真实状态走（默认行为）
+  const FORCE_VIEW = (function () {
+    try {
+      const f = new URLSearchParams(location.search).get('force');
+      return f === 'ship' ? 2 : (f === 'walk' ? 1 : 0);
+    } catch (e) { return 0; }
+  })();
+
   function isShipOp(m) {
     return m === 2 || m === 3 || m === 4 || m === 5 || m === 6 || m === 7 || m === 8 || m === 9 || m === 11;
   }
 
   function resolveMode(t) {
+    if (FORCE_VIEW) { M.stable = FORCE_VIEW; M.cand = FORCE_VIEW; M.since = t; return FORCE_VIEW; }
     const gameState = gn(P.gameState, 0);
     const loco = gn(P.loco, 0);
     const role = gn(P.crewRole, 0);
@@ -358,22 +377,13 @@
     const hasShip = gs(P.shipName, '') !== '';
 
     let want;
-    if (gameState !== 3) {
-      want = 0;
-    } else if (loco === 3 && isShipOp(op)) {
-      want = 2;
-    } else if (loco === 3 && role === 1) {
-      want = 2;
-    } else if (loco === 3 && hasShip) {
-      want = 2;
-    } else {
-      want = 1;
-    }
+    if (gameState !== 3) { want = 0; }
+    else if (loco === 3 && isShipOp(op)) { want = 2; }
+    else if (loco === 3 && role === 1) { want = 2; }
+    else if (loco === 3 && hasShip) { want = 2; }
+    else { want = 1; }
 
-    if (want === M.stable) {
-      M.cand = want; M.since = t;
-      return M.stable;
-    }
+    if (want === M.stable) { M.cand = want; M.since = t; return M.stable; }
     if (want !== M.cand) { M.cand = want; M.since = t; }
     if (M.stable === 0) { M.stable = want; M.since = t; return M.stable; }
     if (t - M.since >= HOLD_MS) { M.stable = M.cand; }
@@ -393,9 +403,44 @@
     return '';
   }
 
+  function masterWord() {
+    return gb(P.pwEng, true) || gb(P.pwWpn, true) ? '运转' : '停机';
+  }
+
+  // 机翼变形：transformation 只在带变形机构的船上才上报，缺失时用本地记忆兜底（同 App）
+  let wingLocal = false;
+  let headOut = false;
+
+  function deployed(v) { return v === 2 || v === 3; }
+
+  function wingWord() {
+    const v = gn(P.transform, 0);
+    if (v === 1) { return '收起'; }
+    if (v === 2) { return '展开中'; }
+    if (v === 3) { return '展开'; }
+    if (v === 4) { return '收起中'; }
+    return wingLocal ? '展开' : '收起';
+  }
+
+  /** 同 App 的 activeOf()：真实状态优先，机械件用本地记忆兜底 */
+  function activeOf(id) {
+    if (id === 'v_toggle_landing_system') { return deployed(gn(P.gear, 0)); }
+    if (id === 'v_toggle_all_doors') { return gn(P.doors, 2) === 1; }
+    if (id === 'v_transform_cycle') {
+      const v = gn(P.transform, 0);
+      return v >= 1 ? deployed(v) : wingLocal;
+    }
+    if (id === 'v_lights') { return gb(P.lights, false); }
+    if (id === 'v_ifcs_vector_decoupling_toggle') { return gb(P.coupled, false); }
+    if (id === 'v_power_toggle') { return gb(P.pwWpn, true) && gb(P.pwShd, true); }
+    if (id === 'v_power_toggle_thrusters') { return gb(P.pwEng, true); }
+    if (id === 'v_set_mining_mode') { return headOut; }
+    return false;
+  }
+
   // ================================================================ 指令
 
-  function fire(action, arg, btn, opts) {
+  function fire(action, arg, opts) {
     if (!L.ws || L.ws.readyState !== 1) {
       toast('还没连上中继', true);
       return false;
@@ -408,13 +453,7 @@
       toast('发送失败', true);
       return false;
     }
-    pending.set(id, {
-      action: action,
-      label: o.label || '',
-      okText: o.okText || '',
-      at: now(),
-      btn: btn || null
-    });
+    pending.set(id, { action: action, label: o.label || '', okText: o.okText || '', at: now() });
     return true;
   }
 
@@ -423,13 +462,14 @@
     if (rec) { pending.delete(f.id); }
     const name = rec ? (rec.label || rec.action) : (f.id || '动作');
     if (f.ok) {
-      toast(rec && rec.okText ? rec.okText : ('已发送 · ' + name));
+      flash = rec && rec.okText ? rec.okText : ('已发送 · ' + name);
+      toast(flash);
     } else {
-      toast((f.err || '动作失败') + (name ? (' · ' + name) : ''), true);
+      flash = (f.err || '动作失败') + (name ? (' · ' + name) : '');
+      toast(flash, true);
     }
   }
 
-  // 1.2s 没等到 ack 就提示，避免界面像卡住
   setInterval(() => {
     const t = now();
     pending.forEach((rec, id) => {
@@ -440,8 +480,9 @@
     });
   }, 500);
 
-  // ================================================================ toast
+  // ================================================================ toast / 状态行
 
+  let flash = '';
   let toastTimer = 0;
   function toast(msg, bad) {
     const el = $('toast');
@@ -453,172 +494,564 @@
     toastTimer = setTimeout(() => { el.classList.remove('on'); }, 1600);
   }
 
-  // ================================================================ DOM 构建
+  // ================================================================ 顶栏
 
-  function el(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) { e.className = cls; }
-    if (text !== undefined) { e.textContent = text; }
-    return e;
-  }
+  function renderTop(mode, ls) {
+    const pill = $('modePill');
 
-  const ui = {};
+    pill.className = 'pill';
+    if (ls === 'off' || ls === 'conn') { pill.classList.add('offline'); }
+    else if (ls === 'stale') { pill.classList.add('stale'); }
+    else if (ls === 'lost') { pill.classList.add('lost'); }
 
-  function buildAnn() {
-    const box = $('annGrid');
-    ui.ann = {};
-    ANN_KEYS.forEach((k) => {
-      const b = el('button', '', ANN_CN[k]);
-      b.type = 'button';
-      box.appendChild(b);
-      ui.ann[k] = b;
-    });
-  }
+    let text;
+    if (ls === 'off') { text = '未连接'; }
+    else if (ls === 'conn') { text = '连接中'; }
+    else if (ls === 'lost') { text = '信号中断'; }
+    else if (mode === 2) { text = '飞船模式'; }
+    else if (mode === 1) { text = '步行模式'; }
+    else { text = '待进入游戏'; }
 
-  function buildActs() {
-    const box = $('actGrid');
-    ui.acts = {};
-    const defs = [
-      { a: 'v_toggle_landing_system', cn: '起落架', en: 'GEAR' },
-      { a: 'v_lights', cn: '船灯', en: 'LIGHTS' },
-      { a: 'v_power_toggle', cn: '主电源', en: 'MASTER' },
-      { a: 'v_ifcs_vector_decoupling_toggle', cn: '耦合', en: 'COUPLED' },
-      { a: 'v_toggle_all_doors', cn: '货舱', en: 'CARGO' },
-      { a: 'v_power_toggle_thrusters', cn: '引擎', en: 'ENGINES' },
-      { a: 'v_transform_cycle', cn: '机翼变形', en: 'WING' },
-      { a: 'v_atc_request', cn: '呼叫塔台', en: 'ATC' },
-      { a: 'v_set_mining_mode', cn: '作业模式', en: 'MINING' },
-      { a: 'v_invoke_ping', cn: 'PING', en: 'PING', ping: true }
-    ];
-    defs.forEach((d) => {
-      const b = el('button', 'act' + (d.ping ? ' ping' : ''));
-      b.type = 'button';
-      const t = el('b', '', d.cn);
-      const s = el('em', '', d.en);
-      b.appendChild(t);
-      b.appendChild(s);
-      b.addEventListener('click', () => {
-        if (d.ping) { doPing(b, s); return; }
-        if (fire(d.a, 0, b, { label: d.cn })) {
-          b.classList.add('flash');
-          setTimeout(() => b.classList.remove('flash'), 560);
-        }
-      });
-      box.appendChild(b);
-      ui.acts[d.a] = { btn: b, sub: s, cn: d.cn, en: d.en, ping: !!d.ping };
-    });
-  }
+    setTxt($('modeLabel'), text);
+    setCls($('bridge'), 'bad', ls === 'off' || ls === 'lost');
+    const sub = mode === 2 ? subLabel() : '';
+    setTxt($('modeSub'), sub);
 
-  function buildEmotes() {
-    const box = $('emoteGrid');
-    EMOTES.forEach((m) => {
-      const b = el('button', 'act');
-      b.type = 'button';
-      b.appendChild(el('b', '', m.cn));
-      b.appendChild(el('em', '', m.en));
-      b.addEventListener('click', () => {
-        if (fire(m.a, 0, b, { label: m.cn })) {
-          b.classList.add('flash');
-          setTimeout(() => b.classList.remove('flash'), 560);
-        }
-      });
-      box.appendChild(b);
-    });
-  }
+    setCls(pill, 'shipmode', mode === 2);
+    setCls(pill, 'walkmode', mode === 1);
 
-  function gaugeRow(cn, withBar) {
-    const row = el('div', 'gauge');
-    const l = el('span', '', cn);
-    const v = el('b', '', '—');
-    row.appendChild(l);
-    if (withBar) {
-      const bar = el('span', 'bar');
-      const fill = el('i');
-      bar.appendChild(fill);
-      row.appendChild(v);
-      row.appendChild(bar);
-      return { row: row, val: v, fill: fill, bar: bar };
+    if (mode === 2) {
+      setTxt($('ringTag'), '飞行 · FLIGHT');
+      setTxt($('note'), gn(P.qt, 0) ? ('量子 ' + (QT_TX[gn(P.qt, 0)] || '—')) : '');
+      setTxt($('masterWord'), masterWord());
+      setTxt($('shipName'), gs(P.shipName, ''));
+    } else {
+      setTxt($('ringTag'), '步行 · ON FOOT');
+      setTxt($('note'), '');
+      setTxt($('masterWord'), '');
+      setTxt($('shipName'), '');
     }
-    row.classList.add('plain');
-    const bar = el('span', 'bar');
-    const fill = el('i');
-    bar.appendChild(fill);
-    row.appendChild(v);
-    row.appendChild(bar);
-    return { row: row, val: v, fill: fill, bar: bar };
+
+    // 延迟三柱（App 也只报三级，不报数字）
+    const r = L.rtt;
+    const lv = r < 0 ? 0 : (r < 60 ? 1 : (r < 150 ? 2 : 3));
+    const bars = $('lagBars');
+    bars.className = 'bars' + (lv ? ' lv' + lv : '');
+
+    // 链路文字 + 频率
+    const lt = $('linkText');
+    let ltxt = '离线', lcls = '';
+    if (ls === 'on') { ltxt = '已连接'; lcls = 'on'; }
+    else if (ls === 'stale') { ltxt = '延迟偏高'; lcls = 'stale'; }
+    else if (ls === 'lost') { ltxt = '数据中断'; lcls = 'lost'; }
+    else if (ls === 'conn') { ltxt = '连接中'; }
+    setTxt(lt, ltxt);
+    lt.className = 'lk' + (lcls ? ' ' + lcls : '');
+    setTxt($('lHz'), (L.rxHz || 0) + ' Hz');
   }
 
-  function buildInst() {
-    const box = $('instGrid');
-    ui.inst = {
-      speed: gaugeRow('速度', true),
-      alt: gaugeRow('高度', false),
-      vspd: gaugeRow('垂直', false),
-      heading: gaugeRow('航向', false),
-      g: gaugeRow('G 值', true)
-    };
-    Object.keys(ui.inst).forEach((k) => box.appendChild(ui.inst[k].row));
+  // ================================================================ 飞行：10 格外壳
+
+  const ui = { tiles: {} };
+  let cw = 0, ch = 0;          // 操控台尺寸（CSS 像素）
+  let mfdDirty = true;
+
+  /** 按 ControlPanel.slots() 的比例算十个格子的像素位置 */
+  function slots(w, h) {
+    const colW = w * 0.278;
+    const topW = w * 0.442;
+    const topH = h * 0.235;
+    const tailH = h * 0.205;
+    const tailIn = w * 0.055;
+    const colTop = topH;
+    const colH = (h - topH) / 3;
+    const cx = w / 2;
+    return [
+      { x: 0, y: 0, w: topW, h: topH },
+      { x: 0, y: colTop, w: colW, h: colH },
+      { x: 0, y: colTop + colH, w: colW, h: colH },
+      { x: 0, y: colTop + colH * 2, w: colW, h: h - colTop - colH * 2 },
+      { x: w - topW, y: 0, w: topW, h: topH },
+      { x: w - colW, y: colTop, w: colW, h: colH },
+      { x: w - colW, y: colTop + colH, w: colW, h: colH },
+      { x: w - colW, y: colTop + colH * 2, w: colW, h: h - colTop - colH * 2 },
+      { x: colW, y: h - tailH, w: cx - tailIn - colW, h: tailH },
+      { x: cx + tailIn, y: h - tailH, w: w - colW - cx - tailIn, h: tailH }
+    ];
   }
 
-  function buildFuel() {
-    const box = $('fuelGrid');
-    ui.fuel = {
-      h: gaugeRow('氢燃料', true),
-      q: gaugeRow('量子', true),
-      b: gaugeRow('推进器', true)
-    };
-    Object.keys(ui.fuel).forEach((k) => box.appendChild(ui.fuel[k].row));
+  /** 切角多边形：kind 1 切右下 / 2 切左下 / 3 切右上 / 4 切左上 */
+  function cutPath(kind, w, h, c) {
+    const cc = Math.max(0, Math.min(c, Math.min(w, h) * 0.5));
+    if (kind === 1) { return 'polygon(0 0, 100% 0, 100% ' + (h - cc) + 'px, ' + (w - cc) + 'px 100%, 0 100%)'; }
+    if (kind === 2) { return 'polygon(0 0, 100% 0, 100% 100%, ' + cc + 'px 100%, 0 ' + (h - cc) + 'px)'; }
+    if (kind === 3) { return 'polygon(0 0, ' + (w - cc) + 'px 0, 100% ' + cc + 'px, 100% 100%, 0 100%)'; }
+    if (kind === 4) { return 'polygon(' + cc + 'px 0, 100% 0, 100% 100%, 0 100%, 0 ' + cc + 'px)'; }
+    return 'polygon(0 0, 100% 0, 100% 100%, 0 100%)';
   }
 
-  function buildVitals() {
-    const box = $('vitalsGrid');
-    ui.vit = {
-      hp: el('div', 'vital'),
-      ox: el('div', 'vital'),
-      hu: el('div', 'vital'),
-      th: el('div', 'vital'),
-      tp: el('div', 'vital'),
-      hr: el('div', 'vital')
-    };
-    const defs = [['hp', '生命'], ['ox', '氧气'], ['hu', '饥饿'], ['th', '口渴'], ['tp', '体温'], ['hr', '心率']];
-    defs.forEach(([k, cn]) => {
-      const row = ui.vit[k];
-      const bar = el('span', 'bar');
-      const fill = el('i');
-      bar.appendChild(fill);
-      row.appendChild(el('span', '', cn));
-      row.appendChild(bar);
-      const val = el('b', '', '—');
-      row.appendChild(val);
-      row.__fill = fill;
-      row.__val = val;
-      box.appendChild(row);
+  /** 格子内部结构照 App 的 shellTile：小方点 + 英文小标（顶）/ 主名 + 状态小字（底）/ 2px 底线 */
+  function buildTiles() {
+    const layer = $('tileLayer');
+    layer.innerHTML = '';
+    ui.tiles = {};
+    TILES.forEach((d) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tile k' + d.kind;
+
+      const f = document.createElement('span');
+      f.className = 'tf';
+
+      const head = document.createElement('span');
+      head.className = 'thead';
+      const dot = document.createElement('i');
+      dot.className = 'dot';
+      const en = document.createElement('em');
+      en.className = 'en';
+      en.textContent = d.en;
+      head.appendChild(dot);
+      head.appendChild(en);
+
+      const main = document.createElement('span');
+      main.className = 'tmain';
+      const cn = document.createElement('b');
+      cn.className = 'cn';
+      cn.textContent = d.cn;
+      const sub = document.createElement('em');
+      sub.className = 'sub';
+      main.appendChild(cn);
+      main.appendChild(sub);
+
+      const bar = document.createElement('i');
+      bar.className = 'bar';
+
+      f.appendChild(head);
+      f.appendChild(main);
+      f.appendChild(bar);
+      b.appendChild(f);
+
+      b.addEventListener('click', () => {
+        if (d.ping) { doPing(b); return; }
+        if (d.a === 'v_transform_cycle') { wingLocal = !wingLocal; }
+        if (d.a === 'v_set_mining_mode') { headOut = true; }
+        if (fire(d.a, 0, { label: d.cn })) {
+          b.classList.add('flash');
+          setTimeout(() => b.classList.remove('flash'), 560);
+        }
+      });
+      layer.appendChild(b);
+      ui.tiles[d.a] = { btn: b, sub: sub, cn: d.cn, en: d.en, ping: !!d.ping, def: d };
     });
   }
 
-  buildAnn();
-  buildActs();
-  buildEmotes();
-  buildInst();
-  buildFuel();
-  buildVitals();
+  function layoutTiles() {
+    const deck = $('vShip');
+    const w = deck.clientWidth;
+    const h = deck.clientHeight;
+    if (w <= 0 || h <= 0) { return; }
+    if (Math.abs(w - cw) < 1 && Math.abs(h - ch) < 1) { return; }
+    cw = w; ch = h;
 
-  // 量子卡里补一个按钮（HTML 骨架里只有进度条与目的地）
-  (function addQuantumBtn() {
-    const card = $('qCard');
-    const b = el('button', 'act');
-    b.type = 'button';
-    b.style.marginTop = '6px';
-    b.appendChild(el('b', '', '引擎过载'));
-    b.appendChild(el('em', '', 'TOGGLE QDRIVE'));
-    b.addEventListener('click', () => {
-      if (fire('v_toggle_qdrive_engagement', 0, b, { label: '量子引擎' })) {
-        b.classList.add('flash');
-        setTimeout(() => b.classList.remove('flash'), 560);
+    // App 传的是 s.w - 1 / s.h - 1：格子之间留 1px 缝，靠缝显示卡片底
+    const s = slots(w, h);
+    TILES.forEach((d, i) => {
+      const t = ui.tiles[d.a];
+      if (!t) { return; }
+      const g = s[i];
+      const bw = Math.max(2, g.w - 1);
+      const bh = Math.max(2, g.h - 1);
+      const c = Math.min(56, Math.min(bw, bh) * 0.52);
+      const el = t.btn;
+      el.style.left = g.x + 'px';
+      el.style.top = g.y + 'px';
+      el.style.width = bw + 'px';
+      el.style.height = bh + 'px';
+      el.style.setProperty('--cut', cutPath(d.kind, bw, bh, c));
+      el.style.setProperty('--cut-in', cutPath(d.kind, bw - 1.6, bh - 1.6, c - 1));
+
+      // 字号跟着格子走（App 是 h > 80 用 16px，否则 13px），窄格再压一档防截断
+      let fs = bh > 80 ? 16 : (bh > 56 ? 13 : 11);
+      if (bw < 110) { fs = Math.min(fs, 12); }
+      el.style.setProperty('--cn-fs', fs + 'px');
+      el.style.setProperty('--sub-fs', (fs >= 16 ? 8 : 7) + 'px');
+      el.classList.toggle('flat', bh < 56);
+    });
+
+    mfdDirty = true;
+    drawMfd();
+  }
+
+  // ================================================================ 飞行：圆盘绘制
+
+  function mfdCtx() {
+    const cv = $('mfd');
+    if (!cv) { return null; }
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(cw * dpr));
+    const h = Math.max(1, Math.round(ch * dpr));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+
+  const C_SHIP = '#39D3FF';
+  const C_SHIP_DIM = '#14546A';
+  const C_LINE = '#1E2A36';
+  const C_TEXT = '#D7E3EE';
+  const C_DIM = '#6B7C8F';
+  const C_OK = '#3DDC97';
+  const C_WARN = '#F5C542';
+  const C_BAD = '#FF5C5C';
+  const C_OFF = '#26313C';
+
+  function annLevel(v) {
+    if (v === 1) { return 1; }
+    if (v === 3 || v === 4) { return 2; }
+    if (v === 5 || v === 6) { return 3; }
+    return 0;
+  }
+
+  // 几何：全部照 ControlPanel 的 circR / shRx / triR / drawLadder 参数，
+  // 一字不改地搬过来，网页与 App 才是同一张面板而不是"差不多"。
+  function geo() {
+    const circR = Math.min(ch * 0.285, cw * 0.118);
+    return {
+      cx: cw / 2,
+      cy: ch / 2,
+      circR: circR,                                // 三角触摸区半径
+      diskR: Math.min(ch * 0.245, cw * 0.098),     // 中心圆半径（比护盾环小一档）
+      shR: circR + 12,                             // 护盾环半轴
+      triR: circR * 0.66
+    };
+  }
+
+  const TAU = Math.PI * 2;
+
+  // ---------- 护盾：四面各一叠同心弧，厚度=剩余量，不写数字 ----------
+
+  function faceCount() {
+    const n = Math.round(gn(P.shieldN, 1));
+    return (n === 1 || n === 2) ? n : 4;
+  }
+
+  function faceVal(i) {
+    return clamp01(gn(P.shieldFaces + i, gn(P.shield, 0)));
+  }
+
+  /** 面序 0 前 1 后 2 左 3 右；canvas 的 y 朝下，90° 指下方，故「前」= 238°~302° */
+  function faceA0(n, i) {
+    if (n === 2) { return i === 0 ? 202 : 22; }
+    return [238, 58, 148, 328][i];
+  }
+
+  function faceA1(n, i) {
+    if (n === 2) { return i === 0 ? 338 : 158; }
+    return [302, 122, 212, 392][i];
+  }
+
+  function faceName(i) { return ['前', '后', '左', '右'][i]; }
+
+  function faceColor(v) {
+    if (v < 0.12) { return C_BAD; }
+    if (v < 0.3) { return C_WARN; }
+    return C_SHIP;
+  }
+
+  function faceLayers(v) {
+    const x = clamp01(v);
+    if (x <= 0.004) { return 0; }
+    return Math.max(1, Math.ceil(x * 5));
+  }
+
+  function drawShield(ctx, g) {
+    const n = faceCount();
+    let top = 0;
+    for (let i = 0; i < n; i++) { const v = faceVal(i); if (v > top) { top = v; } }
+    // 护盾断电、或整体没充能：整层不画（App 也是直接 return，不留占位壳）
+    if (!gb(P.pwShd, true) || top <= 0.004) { ctx.globalAlpha = 1; return; }
+
+    for (let i = 0; i < n; i++) {
+      const v = faceVal(i);
+      const layers = faceLayers(v);
+      const col = faceColor(v);
+      const a0 = faceA0(n, i) * Math.PI / 180;
+      const a1 = faceA1(n, i) * Math.PI / 180;
+      for (let L = 0; L < layers; L++) {
+        ctx.globalAlpha = 1 - L * 0.14;
+        ctx.beginPath();
+        if (n === 1) {
+          ctx.arc(g.cx, g.cy, g.shR - L * 4, 0, TAU);
+        } else {
+          ctx.ellipse(g.cx, g.cy, g.shR - L * 4, g.shR - L * 4, 0, a0, a1);
+        }
+        ctx.strokeStyle = col;
+        ctx.lineWidth = L === 0 ? 2.6 : 1.4;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // 方位字：只标方向，不标数值
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '9px system-ui, sans-serif';
+    for (let i = 0; i < n; i++) {
+      const mid = (faceA0(n, i) + faceA1(n, i)) / 2 * Math.PI / 180;
+      ctx.fillStyle = faceColor(faceVal(i));
+      ctx.globalAlpha = 0.85;
+      ctx.fillText(faceName(i), g.cx + (g.shR - 6) * Math.cos(mid), g.cy + (g.shR - 6) * Math.sin(mid));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- 速度 / 加速度：贴护盾环外沿的梯形火炬柱，不铺大字 ----------
+
+  function drawLadder(ctx, g, side, norm, cap, val) {
+    const cells = 10;
+    const inner = g.shR + 14;
+    const pitch = Math.max(8, Math.min(12, ch * 0.036));
+    const cellH = pitch * 0.55;
+    const total = cells * pitch;
+    const len = Math.max(14, Math.min(24, ch * 0.065));
+    const lit = Math.round(clamp01(norm) * cells);
+    const xIn = g.cx + side * inner;
+    const xOut = g.cx + side * (inner + len);
+
+    for (let k = 0; k < cells; k++) {
+      const yc = g.cy + total / 2 - pitch * k - pitch / 2;
+      const hIn = cellH * 0.30;
+      const hOut = cellH * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(xIn, yc - hIn);
+      ctx.lineTo(xOut, yc - hOut);
+      ctx.lineTo(xOut, yc + hOut);
+      ctx.lineTo(xIn, yc + hIn);
+      ctx.closePath();
+      ctx.fillStyle = k < lit ? C_SHIP : 'rgba(30,57,211,0.10)';
+      ctx.fill();
+    }
+
+    // 外侧细竖线收口，读起来像刻度轨
+    ctx.beginPath();
+    ctx.moveTo(xOut + side * 2, g.cy - total / 2);
+    ctx.lineTo(xOut + side * 2, g.cy + total / 2);
+    ctx.strokeStyle = C_LINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '8px system-ui, sans-serif';
+    ctx.fillStyle = C_DIM;
+    ctx.fillText(cap, (xIn + xOut) / 2, g.cy - total / 2 - 6);
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillStyle = C_TEXT;
+    ctx.fillText(val, (xIn + xOut) / 2, g.cy + total / 2 + 13);
+  }
+
+  // ---------- 中心三角：三边固定，重心跟着电力权重走 ----------
+
+  function triVerts(g) {
+    return [
+      [g.cx, g.cy - g.triR],                          // 上 = 武器
+      [g.cx - g.triR * 0.866, g.cy + g.triR * 0.5],   // 左下 = 护盾
+      [g.cx + g.triR * 0.866, g.cy + g.triR * 0.5]    // 右下 = 引擎
+    ];
+  }
+
+  function drawTri(ctx, g) {
+    const V = triVerts(g);
+    const kx = WGT[0] * V[0][0] + WGT[1] * V[1][0] + WGT[2] * V[2][0];
+    const ky = WGT[0] * V[0][1] + WGT[1] * V[1][1] + WGT[2] * V[2][1];
+    const q = quotas();
+
+    ctx.beginPath();
+    ctx.moveTo(V[0][0], V[0][1]);
+    ctx.lineTo(V[1][0], V[1][1]);
+    ctx.lineTo(V[2][0], V[2][1]);
+    ctx.closePath();
+    ctx.strokeStyle = C_SHIP_DIM;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    for (let i = 0; i < 3; i++) {
+      const on = gb(PW[i].flag, true);
+      ctx.beginPath();
+      ctx.moveTo(kx, ky);
+      ctx.lineTo(V[i][0], V[i][1]);
+      // 线宽按本地权重，颜色按游戏回读的通断：亮青=通电，灰=已断电
+      ctx.strokeStyle = on ? (q[i] >= 4 ? C_SHIP : '#8C39D3FF') : '#4A4F55';
+      ctx.lineWidth = q[i] >= 4 ? 2 : 1;
+      ctx.stroke();
+    }
+
+    // 顶点是 5×5 方点（App 用 fillRect 不画圆）
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = gb(PW[i].flag, true) ? C_SHIP : '#4A4F55';
+      ctx.fillRect(V[i][0] - 2.5, V[i][1] - 2.5, 5, 5);
+    }
+
+    // 重心手柄
+    ctx.beginPath();
+    ctx.arc(kx, ky, 6, 0, TAU);
+    ctx.fillStyle = 'rgba(51,57,211,0.20)';
+    ctx.fill();
+    ctx.strokeStyle = C_SHIP;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 三路配额字：App 是 ArkUI 的 Text 叠层（锚点在文本框左上角），
+    // canvas 用 middle 基线，所以纵向下压约半个字高才对得上
+    ctx.font = '9px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    const items = [
+      { t: gb(PW[0].flag, true) ? '武器 ' + q[0] : '武器 断', x: g.cx, y: V[0][1] + 15, i: 0 },
+      { t: gb(PW[1].flag, true) ? '护盾 ' + q[1] : '护盾 断', x: g.cx - g.triR * 0.44, y: g.cy - g.triR * 0.26, i: 1 },
+      { t: gb(PW[2].flag, true) ? '引擎 ' + q[2] : '引擎 断', x: g.cx + g.triR * 0.44, y: g.cy - g.triR * 0.26, i: 2 }
+    ];
+    items.forEach((it) => {
+      const on = gb(PW[it.i].flag, true);
+      ctx.fillStyle = on ? (WGT[it.i] > 0.4 ? C_SHIP : C_DIM) : '#5A6068';
+      ctx.fillText(it.t, it.x, it.y);
+    });
+  }
+
+  function drawMfd() {
+    const ctx = mfdCtx();
+    if (!ctx || cw <= 0 || ch <= 0) { return mfdDirty = false; }
+    const g = geo();
+    ctx.clearRect(0, 0, cw, ch);
+
+    // 1) 中心圆盘：底 + 一圈细内环 + 24 条刻度
+    const r = g.diskR;
+    ctx.beginPath();
+    ctx.arc(g.cx, g.cy, r, 0, TAU);
+    ctx.fillStyle = '#080C11';
+    ctx.fill();
+    ctx.strokeStyle = C_SHIP_DIM;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(g.cx, g.cy, r - 7, 0, TAU);
+    ctx.strokeStyle = 'rgba(57,211,255,0.125)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    for (let k = 0; k < 24; k++) {
+      const ang = k * Math.PI / 12;
+      const len = k % 6 === 0 ? 7 : 3;
+      ctx.beginPath();
+      ctx.moveTo(g.cx + (r - 1) * Math.cos(ang), g.cy + (r - 1) * Math.sin(ang));
+      ctx.lineTo(g.cx + (r - 1 - len) * Math.cos(ang), g.cy + (r - 1 - len) * Math.sin(ang));
+      ctx.strokeStyle = k % 6 === 0 ? C_SHIP_DIM : C_LINE;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // 2) 护盾膜
+    drawShield(ctx, g);
+
+    // 3) 速度 / 加速度火炬（左 SPD，右 ACC，都是贴环的小柱不是大字）
+    const spd = gn(P.speed, 0);
+    const acc = gn(P.accel, 0);
+    drawLadder(ctx, g, -1, spd / 300, 'SPD', isNum(D.n.get(P.speed)) ? String(Math.round(spd)) : '--');
+    drawLadder(ctx, g, 1, Math.abs(acc) / 40, 'ACC', isNum(D.n.get(P.accel)) ? ((acc >= 0 ? '+' : '') + acc.toFixed(1)) : '--');
+
+    // 4) 三角分电
+    drawTri(ctx, g);
+
+    mfdDirty = false;
+  }
+
+  // ================================================================ 飞行：三角交互（点按分电 / 长按 PING）
+
+  let triDownAt = 0;
+  let triDownX = 0;
+  let triDownY = 0;
+  let triMoved = false;
+  let triHoldFired = false;
+  let triTimer = 0;
+
+  function triGeom() {
+    const g = geo();
+    return { cx: g.cx, cy: g.cy, R: g.diskR, triR: g.triR };
+  }
+
+  /** 点在三角内 → 返回 0/1/2（武器/护盾/引擎），否则 -1 */
+  function triZone(px, py) {
+    const g = triGeom();
+    const dx = px - g.cx;
+    const dy = py - g.cy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d > g.triR * 1.05) { return -1; }
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;   // -180..180
+    // 顶点方向：上 = -90，左下 = 150，右下 = 30
+    const dirs = [-90, 150, 30];
+    let best = 0, bestD = 999;
+    for (let i = 0; i < 3; i++) {
+      let diff = Math.abs(ang - dirs[i]);
+      if (diff > 180) { diff = 360 - diff; }
+      if (diff < bestD) { bestD = diff; best = i; }
+    }
+    return best;
+  }
+
+  function bindTriangle() {
+    const deck = $('vShip');
+
+    deck.addEventListener('pointerdown', (e) => {
+      if (e.target.closest && e.target.closest('.tile')) { return; }
+      triDownAt = now();
+      triDownX = e.clientX;
+      triDownY = e.clientY;
+      triMoved = false;
+      triHoldFired = false;
+      if (triTimer) { clearInterval(triTimer); }
+      triTimer = setInterval(() => {
+        if (!triMoved && !triHoldFired && now() - triDownAt >= LONG_MS) {
+          triHoldFired = true;
+          doPing(null);
+        }
+      }, 120);
+    });
+
+    deck.addEventListener('pointermove', (e) => {
+      if (!triDownAt) { return; }
+      const dx = e.clientX - triDownX;
+      const dy = e.clientY - triDownY;
+      if (dx * dx + dy * dy > 64) { triMoved = true; }
+    });
+
+    deck.addEventListener('pointerup', (e) => {
+      const down = triDownAt;
+      triDownAt = 0;
+      if (triTimer) { clearInterval(triTimer); triTimer = 0; }
+      if (!down || triMoved || triHoldFired) { return; }
+      if (now() - down > LONG_MS) { return; }
+      if (e.target.closest && e.target.closest('.tile')) { return; }
+
+      const r = deck.getBoundingClientRect();
+      const px = e.clientX - r.left;
+      const py = e.clientY - r.top;
+      const z = triZone(px, py);
+      if (z < 0) { return; }
+
+      const p = PW[z];
+      const on = gb(p.flag, true);
+      if (fire(on ? p.off : p.on, 0, { label: p.cn + (on ? ' 断电' : ' 通电') })) {
+        toast(p.cn + (on ? ' 断电' : ' 通电'));
       }
     });
-    card.appendChild(b);
-  })();
+
+    deck.addEventListener('pointercancel', () => {
+      triDownAt = 0;
+      if (triTimer) { clearInterval(triTimer); triTimer = 0; }
+    });
+  }
 
   // ================================================================ PING
 
@@ -629,13 +1062,14 @@
     if (!box) { return; }
     box.innerHTML = '';
     for (let i = 0; i < 3; i++) {
-      const r = el('div', 'ring');
+      const r = document.createElement('div');
+      r.className = 'ring';
       box.appendChild(r);
     }
-    setTimeout(() => { box.innerHTML = ''; }, 1500);
+    setTimeout(() => { box.innerHTML = ''; }, 1600);
   }
 
-  function doPing(btn, subEl) {
+  function doPing(btn) {
     const t = now();
     if (t < pingUntil) {
       toast('PING 冷却 ' + ((pingUntil - t) / 1000).toFixed(1) + 's');
@@ -643,35 +1077,337 @@
     }
     pingUntil = t + PING_CD;
     ripple();
-    btn.classList.add('flash');
-    setTimeout(() => btn.classList.remove('flash'), 600);
-    // 回执文案由 ack 带回来，这里不再重复 toast，免得一句话闪两遍
-    fire('v_invoke_ping', 0, btn, { label: 'PING', okText: 'PING 回波 · 已触发' });
+    if (btn) {
+      btn.classList.add('flash');
+      setTimeout(() => btn.classList.remove('flash'), 600);
+    }
+    fire('v_invoke_ping', 0, { label: 'PING', okText: 'PING 回波 · 已触发' });
     if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* 忽略 */ } }
   }
 
-  // ================================================================ 交互
+  // ================================================================ 飞行：状态刷新
 
-  Array.prototype.forEach.call(document.querySelectorAll('.tri-btn'), (b) => {
-    b.addEventListener('click', () => {
-      const key = b.getAttribute('data-pw');
-      const m = PW_MAP[key];
-      if (!m) { return; }
-      const on = gb(m.flag, true);
-      const cn = { wpn: '武器', shd: '护盾', eng: '引擎' }[key] || key;
-      fire(on ? m.off : m.on, 0, b, { label: cn + (on ? ' 断电' : ' 通电') });
-      b.classList.add('flash');
-      setTimeout(() => b.classList.remove('flash'), 560);
+  function renderShip() {
+    // 外壳按钮的状态小字
+    TILES.forEach((d) => {
+      const t = ui.tiles[d.a];
+      if (!t) { return; }
+      let txt = '';
+      try { txt = d.sub ? d.sub() : ''; } catch (e) { txt = ''; }
+      setTxt(t.sub, txt);
+      setCls(t.btn, 'on', activeOf(d.a));
     });
-  });
 
-  // 设置抽屉
+    // PING 冷却：状态字换成秒数，点下去就有反应
+    const pt = ui.tiles['v_invoke_ping'];
+    if (pt) {
+      const left = pingUntil - now();
+      setCls(pt.btn, 'on', left > 0);
+      setTxt(pt.sub, left > 0 ? (left / 1000).toFixed(1) + 's' : '声呐');
+    }
+
+    mfdDirty = true;
+  }
+
+  // ================================================================ 步行：同心环
+
+  function ringCtx() {
+    const cv = $('ringCv');
+    if (!cv) { return null; }
+    const box = cv.parentElement;
+    const w = Math.max(1, box.clientWidth);
+    const h = Math.max(1, box.clientHeight);
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function levelInfo(hp) {
+    // 0 稳定 / 1 注意 / 2 危险
+    if (hp < 0.25) { return { lv: 2, word: '危险', color: C_BAD }; }
+    if (hp < 0.55) { return { lv: 1, word: '注意', color: C_WARN }; }
+    return { lv: 0, word: '正常', color: C_OK };
+  }
+
+  function drawRing() {
+    const r = ringCtx();
+    if (!r) { return; }
+    const ctx = r.ctx;
+    const cx = r.w / 2;
+    const cy = r.h / 2;
+    const R = Math.min(r.w, r.h) * 0.40;   // 0.40 给底部图例留一行，0.44 会压住
+
+    // 中间大字跟着环走：原写死 clamp(28px,8vmin,44px)，面板一矮就压到 HP 和等级字上
+    const hpEl = $('wHp');
+    if (hpEl) {
+      const fz = Math.max(16, Math.round(R * 0.52));
+      if (hpEl.__fz !== fz) { hpEl.style.fontSize = fz + 'px'; hpEl.__fz = fz; }
+    }
+    ctx.clearRect(0, 0, r.w, r.h);
+
+    const hp = gauge(P.hpCur, P.hpMax);
+    const ox = gauge(P.oxCur, P.oxMax);
+    const hu = gauge(P.hunger, P.hungerMax);
+    const th = gauge(P.thirst, P.thirstMax);
+
+    const rings = [
+      { v: hp, c: levelInfo(hp).color, w: 7, r: R },
+      { v: ox, c: '#39D3FF', w: 5, r: R - 12 },
+      { v: hu, c: '#C79A4B', w: 4, r: R - 22 },
+      { v: th, c: '#8B7BE8', w: 4, r: R - 31 }
+    ];
+
+    rings.forEach((ring) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, ring.r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(30,42,54,0.9)';
+      ctx.lineWidth = ring.w;
+      ctx.stroke();
+
+      if (ring.v > 0.001) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, ring.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp01(ring.v));
+        ctx.strokeStyle = ring.c;
+        ctx.lineWidth = ring.w;
+        ctx.lineCap = 'butt';
+        ctx.stroke();
+      }
+    });
+
+    ctx.fillStyle = C_OFF;
+    ctx.font = '7px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('HP / O₂ / 食 / 水', cx, cy + R + 10);
+  }
+
+  // ================================================================ 步行：状态刷新
+
+  function setVital(key, r, word) {
+    const box = document.querySelector('.vbar[data-k="' + key + '"]');
+    if (!box) { return; }
+    const fill = box.querySelector('i b');
+    const val = box.querySelector('em');
+    setVar(fill, 'width', (clamp01(r) * 100).toFixed(0) + '%');
+    setTxt(val, Math.round(clamp01(r) * 100) + '%');
+    setCls(box, 'warn', r < 0.55 && r >= 0.25);
+    setCls(box, 'bad', r < 0.25);
+  }
+
+  function issues() {
+    const out = [];
+    const hp = gauge(P.hpCur, P.hpMax);
+    const ox = gauge(P.oxCur, P.oxMax);
+    const hu = gauge(P.hunger, P.hungerMax);
+    const th = gauge(P.thirst, P.thirstMax);
+    const rad = gn(P.rad, 0);
+    if (hp < 0.35) { out.push('伤势偏重'); }
+    if (ox < 0.5) { out.push('缺氧'); }
+    if (hu < 0.25) { out.push('饥饿'); }
+    if (th < 0.25) { out.push('脱水'); }
+    if (rad > 0.5) { out.push('辐射超限'); }
+    const t = gn(P.bodyTemp, 36.6);
+    if (t < 35 || t > 38.5) { out.push('体温异常'); }
+    return out;
+  }
+
+  function headline() {
+    const hp = gauge(P.hpCur, P.hpMax);
+    if (hp < 0.25) { return '生命体征危急'; }
+    if (gn(P.rad, 0) > 0.5) { return '辐射剂量超限'; }
+    if (gauge(P.oxCur, P.oxMax) < 0.5) { return '血氧偏低'; }
+    return '注意体征';
+  }
+
+  function renderNormal() {
+    setVital('hp', gauge(P.hpCur, P.hpMax));
+    setVital('ox', gauge(P.oxCur, P.oxMax));
+    setVital('food', gauge(P.hunger, P.hungerMax));
+    setVital('water', gauge(P.thirst, P.thirstMax));
+
+    const temp = isNum(D.n.get(P.bodyTemp)) ? gn(P.bodyTemp, 0) : null;
+    setTxt($('wTemp'), temp === null ? '—' : fmt(temp, 1) + '°C');
+    setCls($('wTemp'), 'bad', temp !== null && (temp < 35 || temp > 38.5));
+
+    const hr = isNum(D.n.get(P.heart)) ? gn(P.heart, 0) : null;
+    setTxt($('wHeart'), hr === null ? '—' : Math.round(hr) + ' bpm');
+    setCls($('wHeart'), 'bad', hr !== null && hr > 120);
+
+    const hp = gauge(P.hpCur, P.hpMax);
+    const li = levelInfo(hp);
+    setTxt($('wHp'), isNum(D.n.get(P.hpCur)) ? Math.round(hp * 100).toString() : '—');
+    $('wHp').style.color = li.color;
+    const lvEl = $('wLevel');
+    setTxt(lvEl, li.word);
+    lvEl.style.color = li.color;
+
+    // 状态标签
+    const box = $('wTags');
+    const list = issues();
+    const key = list.join('|') || 'OK';
+    if (box.__k !== key) {
+      box.__k = key;
+      box.innerHTML = '';
+      if (list.length === 0) {
+        const s = document.createElement('span');
+        s.className = 'ok';
+        s.textContent = '体征稳定';
+        box.appendChild(s);
+      } else {
+        list.forEach((txt) => {
+          const s = document.createElement('span');
+          s.className = li.lv >= 2 ? 'bad' : 'warn';
+          s.textContent = txt;
+          box.appendChild(s);
+        });
+      }
+    }
+
+    // 头顶一行
+    setTxt($('wSystem'), gs(P.locPrefix + '0' + P.locSuffix, '—'));
+    let place = '—';
+    for (let i = 0; i < 6; i++) {
+      const nm = gs(P.locPrefix + i + P.locSuffix, '');
+      if (nm) { place = nm.split('\n')[0]; }
+    }
+    setTxt($('wPlace'), place);
+
+    const juris = gs(P.jurisdiction, '—');
+    const jc = $('wJuris');
+    setTxt(jc, juris);
+    setCls(jc, 'gov', juris !== '无政府');
+
+    const arm = gb(P.armistice, false);
+    setTxt($('wArmistice'), arm ? '停战区' : '非停战区');
+
+    const br = gb(P.breathable, true);
+    const air = $('wAir');
+    setTxt(air, br ? '大气可呼吸' : '大气不可呼吸');
+    setCls(air, 'ok', br);
+    setCls(air, 'bad', !br);
+
+    const alertEl = $('wAlert');
+    if (li.lv >= 1) {
+      setTxt(alertEl, '⚠ ' + headline());
+      setCls(alertEl, 'hot', li.lv >= 2);
+    } else {
+      setTxt(alertEl, '');
+      setCls(alertEl, 'hot', false);
+    }
+
+    setTxt($('wPlayer'), gs(P.player, '—'));
+
+    // 右列
+    setTxt($('wExtTemp'), isNum(D.n.get(P.extTemp)) ? fmt(gn(P.extTemp, 0), 1) + '°C' : '—');
+    setTxt($('wPressure'), isNum(D.n.get(P.pressure)) ? fmt(gn(P.pressure, 0), 2) + ' atm' : '—');
+    setCls($('wPressure'), 'bad', isNum(D.n.get(P.pressure)) && gn(P.pressure, 0) < 0.6);
+
+    const rad = isNum(D.n.get(P.rad)) ? gn(P.rad, 0) : null;
+    setTxt($('wRad'), rad === null ? '—' : fmt(rad, 3));
+    setCls($('wRad'), 'bad', rad !== null && rad >= 0.5);
+    setCls($('wRad'), 'warn', rad !== null && rad > 0.01 && rad < 0.5);
+
+    setTxt($('wGravity'), isNum(D.n.get(P.gravity)) ? fmt(gn(P.gravity, 0), 2) + ' g' : '—');
+    setTxt($('wIntox'), isNum(D.n.get(P.intox)) ? fmt(gn(P.intox, 0), 0) : '—');
+
+    const uec = gn(P.uec, 0);
+    setTxt($('wUec'), uec > 0 ? uec.toLocaleString('en-US') + ' aUEC' : '—');
+    const crime = gn(P.crime, 0);
+    setTxt($('wCrime'), crime > 0 ? String(crime) : '无');
+    setCls($('wCrime'), 'bad', crime > 0);
+
+    drawRing();
+  }
+
+  // ================================================================ 表情轮盘
+
+  let wheelPage = 0;
+  const wheelPages = Math.max(1, Math.ceil(EMOTES.length / EMOTE_PER_PAGE));
+
+  function buildWheel() {
+    const grid = $('wheelGrid');
+    grid.innerHTML = '';
+    const start = wheelPage * EMOTE_PER_PAGE;
+    for (let i = 0; i < EMOTE_PER_PAGE; i++) {
+      const m = EMOTES[start + i];
+      const b = document.createElement('button');
+      b.type = 'button';
+      if (!m) {
+        b.disabled = true;
+        b.style.opacity = '0.25';
+      } else {
+        const t = document.createElement('b');
+        t.textContent = m.cn;
+        const s = document.createElement('em');
+        s.textContent = m.en;
+        b.appendChild(t); b.appendChild(s);
+        b.addEventListener('click', () => {
+          if (fire(m.a, 0, { label: m.cn })) {
+            b.classList.add('flash');
+            setTimeout(() => b.classList.remove('flash'), 500);
+            closeWheel();
+          }
+        });
+      }
+      grid.appendChild(b);
+    }
+
+    const dots = $('wheelDots');
+    dots.innerHTML = '';
+    for (let p = 0; p < wheelPages; p++) {
+      const d = document.createElement('i');
+      if (p === wheelPage) { d.className = 'on'; }
+      d.addEventListener('click', () => { wheelPage = p; buildWheel(); });
+      dots.appendChild(d);
+    }
+    setTxt($('wheelPage'), (wheelPage + 1) + ' / ' + wheelPages);
+  }
+
+  let wheelOpenAt = 0;
+
+  function openWheel() {
+    wheelOpenAt = now();
+    wheelPage = 0;
+    buildWheel();
+    $('wheel').hidden = false;
+  }
+  function closeWheel() {
+    if (now() - wheelOpenAt < 300) { return; }
+    $('wheel').hidden = true;
+  }
+
+  // 左右滑动翻页
+  (function bindWheelSwipe() {
+    let sx = 0, sy = 0, tracking = false;
+    const box = $('wheel');
+    box.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.wheel-box')) { tracking = true; sx = e.clientX; sy = e.clientY; }
+    });
+    box.addEventListener('pointerup', (e) => {
+      if (!tracking) { return; }
+      tracking = false;
+      const dx = e.clientX - sx;
+      const dy = e.clientY - sy;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+        wheelPage = (wheelPage + (dx < 0 ? 1 : -1) + wheelPages) % wheelPages;
+        buildWheel();
+      }
+    });
+  })();
+
+  // ================================================================ 设置
+
   function openSheet() {
     $('cfgHost').value = cfg.host;
     $('cfgHz').value = cfg.hz;
     $('cfgHzVal').textContent = cfg.hz;
     $('sheetMeta').textContent = '协议 v' + (L.ver || '?') + ' · 连接 ' + L.url +
-      '\n帧 ' + L.frames + ' · 丢帧 ' + L.gap + ' · 服务器 ' + (L.hzSrv || '?') + ' Hz';
+      '\n帧 ' + L.frames + ' · 丢帧 ' + L.gap + ' · 服务器 ' + (L.hzSrv || '?') + ' Hz' +
+      '\nRTT ' + (L.rtt >= 0 ? L.rtt + ' ms' : '--') + ' · AGE ' + (L.lastAt ? Math.round(linkAge()) + ' ms' : '--');
     $('sheet').hidden = false;
     $('sheetMask').hidden = false;
   }
@@ -679,6 +1415,117 @@
     $('sheet').hidden = true;
     $('sheetMask').hidden = true;
   }
+
+  // ================================================================ 视图切换
+
+  function setModeView(mode) {
+    setCls($('vShip'), 'on', mode === 2);
+    setCls($('vNormal'), 'on', mode === 1);
+    const onNormal = mode === 1;
+    document.documentElement.style.setProperty('--accent', onNormal ? 'var(--normal)' : 'var(--ship)');
+    document.documentElement.style.setProperty('--accent-dim', onNormal ? 'var(--normal-dim)' : 'var(--ship-dim)');
+    if (mode === 2) { layoutTiles(); }
+    if (mode === 1) { drawRing(); }
+  }
+
+  function renderBoot(mode, ls) {
+    const boot = $('boot');
+    const show = (ls === 'off' || ls === 'conn' || !L.everOn) && ls !== 'on' && ls !== 'stale' && ls !== 'lost';
+    setCls(boot, 'hide', !show);
+    if (show) {
+      setTxt($('bootText'), L.state === 'connecting' ? '正在连接本地中继…' : '未连上中继，稍后自动重试');
+      setTxt($('bootAddr'), wsUrl());
+      $('btnRetry').hidden = L.state === 'connecting';
+    }
+  }
+
+  function renderStatusLine(mode, ls) {
+    let txt;
+    if (ls === 'off' || ls === 'conn') { txt = '中继未连接 · ' + wsUrl(); }
+    else if (ls === 'lost') { txt = '数据中断，正在自动重连…'; }
+    else if (flash) { txt = flash; }
+    else if (mode === 2) {
+      const qt = QT_TX[gn(P.qt, 0)] || '—';
+      const dest = gs(P.qtDest, '');
+      txt = '量子 ' + qt + (dest ? (' · ' + dest) : '') + ' · 点三角分电，长按三角 PING';
+    } else if (mode === 1) {
+      txt = '地点 ' + gs(P.locPrefix + '0' + P.locSuffix, '—') + ' · 表情点右下';
+    } else {
+      txt = '等待进入游戏…';
+    }
+    setTxt($('statusText'), txt);
+  }
+
+  // ================================================================ 主循环
+
+  let lastTick = 0;
+  let lastMode = -1;
+
+  function tick() {
+    const t = now();
+
+    if (t - L.lastHzAt >= 1000) {
+      L.rxHz = Math.round(L.rxCount * 1000 / Math.max(1, t - L.lastHzAt));
+      L.rxCount = 0;
+      L.lastHzAt = t;
+    }
+
+    if (t - lastTick < RENDER_MS) { return; }
+    lastTick = t;
+
+    const ls = linkState();
+    const mode = resolveMode(t);
+
+    if (mode !== lastMode) { lastMode = mode; }
+    setModeView(mode);
+    renderTop(mode, ls);
+
+    if (mode === 2) { renderShip(); }
+    else if (mode === 1) { renderNormal(); }
+
+    renderBoot(mode, ls);
+    renderStatusLine(mode, ls);
+
+    if (mode === 2 && mfdDirty) {
+      mfdDirty = false;
+      drawMfd();
+    }
+
+    if (!$('sheet').hidden) {
+      $('sheetMeta').textContent = '协议 v' + (L.ver || '?') + ' · 连接 ' + L.url +
+        '\n帧 ' + L.frames + ' · 丢帧 ' + L.gap + ' · 服务器 ' + (L.hzSrv || '?') + ' Hz' +
+        '\nRTT ' + (L.rtt >= 0 ? L.rtt + ' ms' : '--') + ' · AGE ' + (L.lastAt ? Math.round(linkAge()) + ' ms' : '--');
+    }
+  }
+
+  // ================================================================ 事件绑定与启动
+
+  buildTiles();
+  // 面板比例 → html.wide / html.tall / html.short，CSS 的方向规则挂在这两个类上
+  function syncAspect() {
+    const app = document.querySelector('.app');
+    if (!app) { return; }
+    const w = app.clientWidth;
+    const h = app.clientHeight;
+    const wide = w >= h * 1.2;
+    const root = document.documentElement;
+    if (root.classList.contains('wide') !== wide) { root.classList.toggle('wide', wide); }
+    if (root.classList.contains('tall') !== !wide) { root.classList.toggle('tall', !wide); }
+    const short = h < 380;
+    if (root.classList.contains('short') !== short) { root.classList.toggle('short', short); }
+  }
+  window.addEventListener('resize', syncAspect);
+  window.addEventListener('orientationchange', () => setTimeout(syncAspect, 120));
+
+  // 竖屏提示：点一下就收起，不挡操作
+  (function () {
+    const tip = $('rotTip');
+    if (!tip) { return; }
+    tip.addEventListener('click', () => tip.classList.add('hide'));
+  })();
+
+  syncAspect();
+  bindTriangle();
 
   $('btnCfg').addEventListener('click', openSheet);
   $('btnSheetClose').addEventListener('click', closeSheet);
@@ -706,303 +1553,32 @@
     toast('已恢复默认，点重连生效');
   });
 
-  $('btnRetry').addEventListener('click', () => {
-    L.retry = 0;
-    connect();
+  $('btnRetry').addEventListener('click', () => { L.retry = 0; connect(); });
+
+  // 模式胶囊：点一下在飞行 / 步行之间手动翻（App 是长按，这里点击更顺手）
+  $('modePill').addEventListener('click', () => {
+    const cur = M.stable;
+    const next = cur === 1 ? 2 : 1;
+    M.stable = next; M.cand = next; M.since = now();
+    setModeView(next);
+    toast(next === 2 ? '飞船面板' : '步行面板');
   });
 
-  // ================================================================ 渲染
+  $('btnEmote').addEventListener('click', openWheel);
+  $('wheelMask').addEventListener('click', closeWheel);
 
-  function annLevel(v) {
-    if (v === 1) { return 1; }
-    if (v === 2 || v === 0) { return 0; }
-    if (v === 3 || v === 4) { return 2; }
-    if (v === 5 || v === 6) { return 3; }
-    return 0;
-  }
-
-  function levelOf(r) {
-    if (r < 0.15) { return 'bad'; }
-    if (r < 0.35) { return 'warn'; }
-    return '';
-  }
-
-  function renderTop(mode, ls) {
-    const badge = $('badge');
-    const label = $('modeLabel');
-
-    badge.className = 'badge';
-    if (ls === 'off') { badge.classList.add('offline'); }
-    else if (ls === 'stale') { badge.classList.add('stale'); }
-    else if (ls === 'lost') { badge.classList.add('lost'); }
-
-    let text;
-    if (ls === 'off') { text = '未连接'; }
-    else if (ls === 'lost') { text = '信号中断'; }
-    else if (mode === 2) { text = '飞船模式'; }
-    else if (mode === 1) { text = '常态模式'; }
-    else { text = '待进入游戏'; }
-
-    const sub = mode === 2 ? subLabel() : '';
-    setTxt(label, sub ? (text + ' · ' + sub) : text);
-
-    if (mode === 2) {
-      setTxt($('identMain'), gs(P.shipName, '—'));
-      const maker = gs(P.shipMaker, '');
-      const type = gs(P.shipType, '');
-      setTxt($('identSub'), [maker, type].filter(Boolean).join(' · ') || '—');
-    } else if (mode === 1) {
-      setTxt($('identMain'), gs(P.player, '—'));
-      let place = '—';
-      for (let i = 0; i < 6; i++) {
-        const nm = gs(P.locPrefix + i + P.locSuffix, '');
-        if (nm) { place = nm.split('\n')[0]; }
-      }
-      setTxt($('identSub'), place);
-    } else {
-      setTxt($('identMain'), gs(P.player, '—'));
-      setTxt($('identSub'), '等待进入游戏');
-    }
-
-    // 链路三格
-    const age = linkAge();
-    setTxt($('lRtt'), 'RTT ' + (L.rtt > 0 ? L.rtt + ' ms' : '--'));
-    setTxt($('lAge'), 'AGE ' + (age < 1e8 ? Math.round(age) + ' ms' : '--'));
-    setTxt($('lHz'), (L.rxHz || 0) + ' Hz');
-    setCls($('lRtt'), 'g', L.rtt > 0 && L.rtt < 80);
-    setCls($('lRtt'), 'y', L.rtt >= 80 && L.rtt < 200);
-    setCls($('lRtt'), 'r', L.rtt >= 200);
-    setCls($('lAge'), 'g', age < 120);
-    setCls($('lAge'), 'y', age >= 120 && age < 300);
-    setCls($('lAge'), 'r', age >= 300);
-  }
-
-  function renderShip() {
-    // 护盾：faces 的条数决定是泡罩 / 前后 / 四分
-    let fn = 0;
-    for (let i = 0; i < 4; i++) {
-      if (D.n.has(P.shieldFaces + i)) { fn = i + 1; }
-    }
-    if (!fn) { fn = Math.round(gn(P.shieldN, 1)) || 1; }
-
-    const dial = $('shieldDial');
-    setCls(dial, 'one', fn <= 1);
-    setCls(dial, 'two', fn === 2);
-    setTxt($('shieldType'), fn <= 1 ? '整体' : (fn === 2 ? '前 / 后' : '四向'));
-
-    const lvl = clamp01(gn(P.shield, 0));
-    setTxt($('shieldPct'), Math.round(lvl * 100).toString());
-
-    const faces = dial.querySelectorAll('.face');
-    const order = ['front', 'back', 'left', 'right'];
-    for (let i = 0; i < 4; i++) {
-      const f = faces[i];
-      if (!f) { continue; }
-      const v = i < fn ? clamp01(gn(P.shieldFaces + i, lvl)) : 0;
-      setVar(f.querySelector('i'), '--v', (v * 100).toFixed(1) + '%');
-    }
-
-    setTxt($('hullPct'), isNum(D.n.get(P.shipHp)) ? (gn(P.shipHp, 0) * 100).toFixed(0) + '%' : '—');
-
-    // 通报灯
-    ANN_KEYS.forEach((k) => {
-      const b = ui.ann[k];
-      const lv = annLevel(gn(P.ann + k, 0));
-      setCls(b, 'lv1', lv === 1);
-      setCls(b, 'lv2', lv === 2);
-      setCls(b, 'lv3', lv === 3);
-    });
-
-    // 电力
-    Array.prototype.forEach.call(document.querySelectorAll('.tri-btn'), (b) => {
-      const k = b.getAttribute('data-pw');
-      const m = PW_MAP[k];
-      const on = gb(m.flag, true);
-      setCls(b, 'on', on);
-      b.querySelector('em').textContent = on ? 'ON' : 'OFF';
-    });
-    setTxt($('pwShdTxt'), gb(P.pwShd, true) ? '通电' : '断电');
-
-    // 动作格的状态小字（英文小标在有状态时让位给中文状态）
-    const gear = gn(P.gear, 0);
-    setSub('v_toggle_landing_system', GEAR_TX[gear] || '未知');
-    setSub('v_lights', gb(P.lights, false) ? '已开' : '已关');
-    setSub('v_power_toggle', gb(P.pwEng, true) || gb(P.pwWpn, true) ? '运转' : '停机');
-    setSub('v_ifcs_vector_decoupling_toggle', gb(P.coupled, false) ? '耦合' : '解耦');
-    const doors = gn(P.doors, 2);
-    setSub('v_toggle_all_doors', doors === 1 ? '已开' : '已闭');
-    setSub('v_power_toggle_thrusters', gb(P.pwEng, true) ? '通电' : '断电');
-    setSub('v_atc_request', '呼叫');
-    setSub('v_set_mining_mode', '');
-
-    // PING 冷却态
-    const pt = ui.acts['v_invoke_ping'];
-    if (pt) {
-      const left = pingUntil - now();
-      setCls(pt.btn, 'cool', left > 0);
-      setTxt(pt.sub, left > 0 ? (left / 1000).toFixed(1) + 's' : 'PING');
-    }
-
-    // 量子
-    const qt = gn(P.qt, 0);
-    const qCard = $('qCard');
-    setTxt($('qState'), QT_TX[qt] || '未知');
-    setCls(qCard, 'align', qt === 3);
-    setCls(qCard, 'travel', qt === 4);
-    const spool = clamp01(gn(P.qtSpool, 0));
-    setVar($('qSpool'), 'width', (spool * 100).toFixed(0) + '%');
-    setTxt($('qDest'), gs(P.qtDest, '—'));
-
-    // 仪表
-    const sp = gn(P.speed, 0);
-    setTxt(ui.inst.speed.val, fmt(sp, 0) + ' m/s');
-    setVar(ui.inst.speed.fill, 'width', (Math.min(1, sp / 600) * 100).toFixed(0) + '%');
-
-    setTxt(ui.inst.alt.val, isNum(D.n.get(P.alt)) ? fmt(gn(P.alt, 0), 0) + ' m' : '—');
-    const vs = gn(P.vspd, 0);
-    setTxt(ui.inst.vspd.val, (vs >= 0 ? '+' : '') + fmt(vs, 1));
-    setTxt(ui.inst.heading.val, fmt(gn(P.heading, 0), 0) + '°');
-    const g = gn(P.gCur, 0);
-    setTxt(ui.inst.g.val, fmt(g, 1) + ' G');
-    setVar(ui.inst.g.fill, 'width', (Math.min(1, g / (gn(P.gMax, 9.5) || 9.5)) * 100).toFixed(0) + '%');
-
-    // 燃料
-    const hf = gn(P.hFuel, 0);
-    const qf = gn(P.qFuel, 0);
-    const bo = gn(P.boost, 0);
-    setFuel(ui.fuel.h, hf);
-    setFuel(ui.fuel.q, qf);
-    setFuel(ui.fuel.b, bo);
-    setCls(ui.fuel.b.row, 'warn', gb(P.boostCrit, false));
-
-    // 构型
-    setTxt($('stGear'), GEAR_TX[gear] || '未知');
-    setTxt($('stMaster'), MASTER_TX[gn(P.master, 0)] || '未知');
-    setTxt($('stCoupled'), gb(P.coupled, false) ? '耦合' : '解耦');
-    setTxt($('stLights'), gb(P.lights, false) ? '开' : '关');
-  }
-
-  function setSub(action, text) {
-    const a = ui.acts[action];
-    if (a) { setTxt(a.sub, text || a.en); }
-  }
-
-  function setFuel(row, v) {
-    const r = clamp01(v / 100);
-    setTxt(row.val, fmt(v, 0) + '%');
-    setVar(row.fill, 'width', (r * 100).toFixed(0) + '%');
-    setCls(row.fill, 'warn', r > 0.15 && r < 0.35);
-    setCls(row.fill, 'bad', r <= 0.15);
-  }
-
-  function renderNormal() {
-    const v = ui.vit;
-    setVital(v.hp, gauge(P.hpCur, P.hpMax));
-    setVital(v.ox, gauge(P.oxCur, P.oxMax));
-    setVital(v.hu, gauge(P.hunger, P.hungerMax));
-    setVital(v.th, gauge(P.thirst, P.thirstMax));
-    v.tp.__val.textContent = isNum(D.n.get(P.bodyTemp)) ? fmt(gn(P.bodyTemp, 0), 1) + '°C' : '—';
-    v.tp.__fill.style.width = '0%';
-    v.hr.__val.textContent = isNum(D.n.get(P.heart)) ? Math.round(gn(P.heart, 0)) + ' bpm' : '—';
-    v.hr.__fill.style.width = '0%';
-
-    setTxt($('nExtTemp'), isNum(D.n.get(P.extTemp)) ? fmt(gn(P.extTemp, 0), 1) + '°C' : '—');
-    setTxt($('nPressure'), isNum(D.n.get(P.pressure)) ? fmt(gn(P.pressure, 0), 2) + ' atm' : '—');
-    setTxt($('nRad'), isNum(D.n.get(P.rad)) ? fmt(gn(P.rad, 0), 3) : '—');
-    setTxt($('nBreathable'), gb(P.breathable, true) ? '可呼吸' : '不可呼吸');
-    setTxt($('nArmistice'), gb(P.armistice, false) ? '是' : '否');
-    setTxt($('nJurisdiction'), gs(P.jurisdiction, '—'));
-
-    setTxt($('nSystem'), gs(P.locPrefix + '0' + P.locSuffix, '—'));
-    let place = '—';
-    for (let i = 0; i < 6; i++) {
-      const nm = gs(P.locPrefix + i + P.locSuffix, '');
-      if (nm) { place = nm.split('\n')[0]; }
-    }
-    setTxt($('nPlace'), place);
-    const uec = gn(P.uec, 0);
-    setTxt($('nUec'), uec > 0 ? uec.toLocaleString('en-US') + ' aUEC' : '—');
-    const crime = gn(P.crime, 0);
-    setTxt($('nCrime'), crime > 0 ? String(crime) : '无');
-
-    setTxt($('nPlayer'), gs(P.player, '—'));
-    setTxt($('nGravity'), isNum(D.n.get(P.gravity)) ? fmt(gn(P.gravity, 0), 2) + ' g' : '—');
-    setTxt($('nIntox'), isNum(D.n.get(P.intox)) ? fmt(gn(P.intox, 0), 0) : '—');
-  }
-
-  function setVital(row, r) {
-    if (!row) { return; }
-    setVar(row.__fill, 'width', (clamp01(r) * 100).toFixed(0) + '%');
-    setTxt(row.__val, Math.round(clamp01(r) * 100) + '%');
-    setCls(row, 'good', r >= 0.55);
-    setCls(row, 'warn', r >= 0.25 && r < 0.55);
-    setCls(row, 'bad', r < 0.25);
-  }
-
-  function renderBoot(mode, ls) {
-    const boot = $('boot');
-    const show = (ls === 'off' || ls === 'conn' || !L.everOn) && ls !== 'on' && ls !== 'stale' && ls !== 'lost';
-    setCls(boot, 'hide', !show);
-    if (show) {
-      setTxt($('bootText'), L.state === 'connecting' ? '正在连接本地中继…' : '未连上中继，稍后自动重试');
-      setTxt($('bootAddr'), wsUrl());
-      $('btnRetry').hidden = L.state === 'connecting';
-    }
-  }
-
-  function setModeView(mode) {
-    const ship = $('vShip');
-    const normal = $('vNormal');
-    const onShip = mode === 2;
-    const onNormal = mode === 1;
-    setCls(ship, 'on', onShip);
-    setCls(normal, 'on', onNormal);
-    // BOOT 阶段不显示空面板，让遮罩占住整屏
-    if (mode === 0) { setCls(ship, 'on', false); setCls(normal, 'on', false); }
-    document.documentElement.style.setProperty('--accent', onNormal ? 'var(--normal)' : 'var(--ship)');
-    document.documentElement.style.setProperty('--accent-dim', onNormal ? 'var(--normal-dim)' : 'var(--ship-dim)');
-  }
-
-  // ================================================================ 主循环
-
-  let lastTick = 0;
-
-  function tick() {
-    const t = now();
-
-    // 接收频率：滑动 1 秒窗口
-    if (t - L.lastHzAt >= 1000) {
-      L.rxHz = Math.round(L.rxCount * 1000 / Math.max(1, t - L.lastHzAt));
-      L.rxCount = 0;
-      L.lastHzAt = t;
-    }
-
-    if (t - lastTick < RENDER_MS) { return; }
-    lastTick = t;
-
-    const ls = linkState();
-    const mode = resolveMode(t);
-
-    setModeView(mode);
-    renderTop(mode, ls);
-
-    if (mode === 2) { renderShip(); }
-    else if (mode === 1) { renderNormal(); }
-
-    renderBoot(mode, ls);
-
-    // 设置面板开着时同步 meta，方便排查
-    if (!$('sheet').hidden) {
-      $('sheetMeta').textContent = '协议 v' + (L.ver || '?') + ' · 连接 ' + L.url +
-        '\n帧 ' + L.frames + ' · 丢帧 ' + L.gap + ' · 服务器 ' + (L.hzSrv || '?') + ' Hz' +
-        '\nRTT ' + (L.rtt || '--') + ' ms · AGE ' + (L.lastAt ? Math.round(linkAge()) + ' ms' : '--');
-    }
-  }
+  window.addEventListener('resize', () => {
+    cw = 0; ch = 0;
+    if (M.stable === 2) { layoutTiles(); }
+    if (M.stable === 1) { drawRing(); }
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => { cw = 0; ch = 0; layoutTiles(); drawRing(); }, 260);
+  });
 
   setInterval(tick, 30);
   tick();
-
-  // ================================================================ 起
+  layoutTiles();
 
   connect();
 
