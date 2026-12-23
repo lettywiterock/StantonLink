@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -55,6 +56,14 @@ class MainForm : Form
     private NumericUpDown numPort;
     private TextBox txtLog;
     private TextBox txtUrl;
+    private ComboBox cbIp;
+    private Label lIp;
+    // 网卡下拉的项与这份列表一一对应，SelectedIndex 直接索引取 IP
+    private List<IpChoice> ipChoices = new List<IpChoice>();
+    // 重建下拉期间 SelectedIndexChanged 会被触发，别当成用户在选
+    private bool fillingIps;
+    // 上一次探测到的地址集合签名，变了（换 WiFi / 插拔网线 / VPN 起来）就重建下拉
+    private string lastIpSig = "";
     private TextBox txtPass;
     private Button btnSavePass;
     private Button btnStart;
@@ -93,8 +102,8 @@ class MainForm : Form
         catch
         {
         }
-        ClientSize = new Size(660, 404);
-        MinimumSize = new Size(660, 404);
+        ClientSize = new Size(660, 452);
+        MinimumSize = new Size(660, 452);
         // 固定贴在屏幕左上，避免居中后被别的窗口整块遮住（用户找不到程序是这个原因）
         StartPosition = FormStartPosition.Manual;
         try
@@ -242,21 +251,50 @@ class MainForm : Form
         chkBootRelay.Location = new Point(410, 106);
         Controls.Add(chkBootRelay);
 
-        // 地址与端口不给用户看：手机端靠 UDP 自动发现中继，不需要人抄 IP。
-        // 控件仍保留（内部要用它的文本/值），只是不放进界面。
-        Label lurl = new Label();
-        lurl.Visible = false;
-        lurl.Width = 1;
-        lurl.Height = 1;
+        // 局域网地址条。手机要在浏览器里手输这一行，藏起来等于让人猜 IP，
+        // 所以直接亮出来、可选中、可一键复制。换网卡/换 WiFi 后地址会变，
+        // 下面那个下拉列出本机所有能连的网卡，默认选私有网段分最高的。
+        Label laddr = new Label();
+        laddr.Text = "局域网地址";
+        laddr.ForeColor = Color.FromArgb(107, 124, 143);
+        laddr.AutoSize = true;
+        laddr.Location = new Point(18, 220);
+        Controls.Add(laddr);
 
         txtUrl = new TextBox();
-        txtUrl.Visible = false;
-        txtUrl.Width = 1;
-        txtUrl.Height = 1;
+        txtUrl.Location = new Point(90, 216);
+        txtUrl.Width = 420;
+        txtUrl.ReadOnly = true;
+        txtUrl.BackColor = Color.FromArgb(8, 11, 15);
+        txtUrl.ForeColor = Color.FromArgb(57, 211, 255);
+        txtUrl.BorderStyle = BorderStyle.FixedSingle;
+        txtUrl.Font = new Font("Consolas", 10f);
         txtUrl.Text = "http://" + PrimaryIp() + ":" + FixedPort + "/";
+        Controls.Add(txtUrl);
 
-        btnCopy = MkButton("复制", 0, 0, 1, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => CopyUrl());
-        btnCopy.Visible = false;
+        btnCopy = MkButton("复制", 518, 215, 58, Color.FromArgb(20, 27, 35), Color.FromArgb(215, 227, 238), (s, e) => CopyUrl());
+        Controls.Add(btnCopy);
+
+        lIp = new Label();
+        lIp.Text = "网卡";
+        lIp.ForeColor = Color.FromArgb(107, 124, 143);
+        lIp.AutoSize = true;
+        lIp.Location = new Point(18, 254);
+        Controls.Add(lIp);
+
+        cbIp = new ComboBox();
+        cbIp.DropDownStyle = ComboBoxStyle.DropDownList;
+        cbIp.Location = new Point(90, 250);
+        cbIp.Width = 490;
+        cbIp.BackColor = Color.FromArgb(20, 27, 35);
+        cbIp.ForeColor = Color.FromArgb(215, 227, 238);
+        cbIp.FlatStyle = FlatStyle.Flat;
+        cbIp.SelectedIndexChanged += (s, e) =>
+        {
+            if (fillingIps) return;
+            UpdateUrlText();
+        };
+        Controls.Add(cbIp);
 
         // 不要开机自启、不要桌面快捷方式：便携程序保持"双击即用"，别做多余动作
         chkAutoStart = new CheckBox();
@@ -266,15 +304,15 @@ class MainForm : Form
         llog.Text = "日志";
         llog.ForeColor = Color.FromArgb(107, 124, 143);
         llog.AutoSize = true;
-        llog.Location = new Point(18, 218);
+        llog.Location = new Point(18, 288);
         Controls.Add(llog);
 
         txtLog = new TextBox();
         txtLog.Multiline = true;
         txtLog.ReadOnly = true;
         txtLog.ScrollBars = ScrollBars.Vertical;
-        txtLog.Location = new Point(18, 242);
-        txtLog.Size = new Size(614, 150);
+        txtLog.Location = new Point(18, 312);
+        txtLog.Size = new Size(614, 116);
         txtLog.BackColor = Color.FromArgb(8, 11, 15);
         txtLog.ForeColor = Color.FromArgb(154, 173, 191);
         txtLog.BorderStyle = BorderStyle.FixedSingle;
@@ -284,6 +322,9 @@ class MainForm : Form
 
         numPort.ValueChanged += (s, e) => UpdateUrlText();
         FormClosing += OnClosing;
+
+        // 开局就把地址探测一遍：用户开壳第一件事就是找这行地址
+        RefreshIps();
     }
 
     private Button MkButton(string text, int x, int y, int w, Color back, Color fore, EventHandler onClick)
@@ -531,6 +572,8 @@ class MainForm : Form
             running = true;
             SetStatus("启动中…", Color.FromArgb(245, 197, 66));
             AppendLog("[shell] 已启动：" + (mock ? "MOCK" : "LIVE") + " 端口 " + ((int)numPort.Value));
+            RefreshIps();
+            AppendLog("[shell] 手机浏览器打开：" + txtUrl.Text + "（同一 WiFi / 同一网段）");
             SaveIni();
         }
         catch (Exception ex)
@@ -564,6 +607,17 @@ class MainForm : Form
     /** 每 2 秒用 TCP 探测端口，比只读进程日志更可信 */
     private void RefreshHealth()
     {
+        // 地址要一直是最新的（用户开壳就是为了看这行），所以放在 running 判断之前：
+        // 换 WiFi / 拔网线 / 开 VPN 都会让签名变化，变了才重建下拉
+        string sig = IpSignature();
+        if (sig != lastIpSig)
+        {
+            lastIpSig = sig;
+            if (!cbIp.DroppedDown)
+            {
+                RefreshIps();
+            }
+        }
         if (!running)
         {
             return;
@@ -704,7 +758,7 @@ class MainForm : Form
         try
         {
             Clipboard.SetText(txtUrl.Text);
-            AppendLog("[shell] 已复制：" + txtUrl.Text);
+            AppendLog("[shell] 已复制：" + txtUrl.Text + "（粘到手机浏览器打开）");
         }
         catch
         {
@@ -714,8 +768,6 @@ class MainForm : Form
     // 点一下把网页面板丢进默认浏览器
     private void OpenWeb()
     {
-        int port = (int)numPort.Value;
-        string url = "http://" + PrimaryIp() + ":" + port + "/";
         if (proc == null || proc.HasExited)
         {
             AppendLog("[shell] 中继没在运行，先点「启动中继」");
@@ -723,6 +775,10 @@ class MainForm : Form
                 "StantonLink", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
+        // 用地址条上这一行，不自己重算：用户可能在下拉里换过网卡；
+        // 先刷一次，防止刚换了 WiFi 还拿旧地址去打开
+        RefreshIps();
+        string url = txtUrl.Text;
         try
         {
             ProcessStartInfo psi = new ProcessStartInfo(url);
@@ -913,7 +969,118 @@ class MainForm : Form
     private void UpdateUrlText()
     {
         int port = (int)numPort.Value;
-        txtUrl.Text = "http://" + PrimaryIp() + ":" + port + "/";
+        string ip = SelectedIp();
+        txtUrl.Text = "http://" + ip + ":" + port + "/";
+        // 这里不碰剪贴板：用户切网卡不该悄悄覆盖掉他刚复制的东西，要复制自己点按钮
+    }
+
+    /** 下拉里选中的那个地址；还没建下拉或列表为空时退回自动探测 */
+    private string SelectedIp()
+    {
+        int i = cbIp == null ? -1 : cbIp.SelectedIndex;
+        if (i >= 0 && i < ipChoices.Count)
+        {
+            return ipChoices[i].Ip;
+        }
+        return PrimaryIp();
+    }
+
+    /**
+     * 本机所有手机可能连到的地址：跳过回环、隧道、Hyper-V/WSL/VMware 这类虚拟网卡，
+     * 私有网段分高的排前面（192.168 > 10 > 172.16-31 > 其它）。
+     */
+    private static List<IpChoice> CandidateIps()
+    {
+        List<IpChoice> list = new List<IpChoice>();
+        try
+        {
+            foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                if (IsVirtualNic(ni.Name + " " + ni.Description)) continue;
+                foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    string ip = ua.Address.ToString();
+                    if (ip.StartsWith("169.254.")) continue;
+                    IpChoice c = new IpChoice();
+                    c.Ip = ip;
+                    c.Nic = ni.Name;
+                    c.Score = IpScore(ip);
+                    list.Add(c);
+                }
+            }
+        }
+        catch
+        {
+        }
+        list.Sort(delegate (IpChoice a, IpChoice b) { return b.Score.CompareTo(a.Score); });
+        return list;
+    }
+
+    /** 地址集合签名：变了才重建下拉，避免每 2 秒把用户正在展开的列表收掉 */
+    private static string IpSignature()
+    {
+        StringBuilder sb = new StringBuilder();
+        foreach (IpChoice c in CandidateIps())
+        {
+            sb.Append(c.Ip).Append(',');
+        }
+        return sb.ToString();
+    }
+
+    /** 重建网卡下拉，尽量保住用户原先选中的那个 IP */
+    private void RefreshIps()
+    {
+        string keep = SelectedIp();
+        List<IpChoice> list = CandidateIps();
+        fillingIps = true;
+        try
+        {
+            cbIp.Items.Clear();
+            ipChoices = list;
+            int sel = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                cbIp.Items.Add(list[i].Nic + " · " + list[i].Ip);
+                if (list[i].Ip == keep) sel = i;
+            }
+            if (list.Count == 0)
+            {
+                cbIp.Items.Add("没有可用的局域网网卡");
+                sel = 0;
+            }
+            else if (sel < 0)
+            {
+                sel = 0;
+            }
+            cbIp.SelectedIndex = sel;
+        }
+        finally
+        {
+            fillingIps = false;
+        }
+        UpdateUrlText();
+        // 只剩回环时手机绝对连不上，把标签标红并在日志说明，别让用户对着 127.0.0.1 猜
+        if (list.Count == 0)
+        {
+            lIp.ForeColor = Color.FromArgb(255, 92, 92);
+            AppendLog("[shell] 没找到局域网地址：先连上 WiFi 或插好网线，手机才连得到");
+        }
+        else
+        {
+            lIp.ForeColor = Color.FromArgb(107, 124, 143);
+        }
+    }
+
+    /** 一个候选局域网地址：IP + 网卡名 + 私有网段得分 */
+    private class IpChoice
+    {
+        public string Ip;
+        public string Nic;
+        public int Score;
     }
 
     /** 虚拟网卡（Hyper-V/WSL/Docker/VMware 等）不是手机能连到的地址，必须跳过 */
