@@ -637,7 +637,9 @@
       f.appendChild(bar);
       b.appendChild(f);
 
-      b.addEventListener('click', () => {
+      // 触屏优先：pointerdown 立即响应。手机浏览器里 click 可能被横向手势、
+      // 双击缩放延迟或页面滚动判成 pointercancel 后吞掉，按下即触发才稳。
+      const act = () => {
         if (d.ping) { doPing(b); return; }
         if (d.a === 'v_transform_cycle') { wingLocal = !wingLocal; }
         if (d.a === 'v_set_mining_mode') { headOut = true; }
@@ -645,6 +647,21 @@
           b.classList.add('flash');
           setTimeout(() => b.classList.remove('flash'), 560);
         }
+      };
+      let lastAct = -1e9;
+      const once = () => {
+        const t = now();
+        if (t - lastAct < 260) { return; }   // pointerdown 与随后的 click 只算一次
+        lastAct = t;
+        act();
+      };
+      b.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) { return; }
+        once();
+      });
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        once();                              // 键盘 Enter/Space 走这里
       });
       layer.appendChild(b);
       ui.tiles[d.a] = { btn: b, sub: sub, cn: d.cn, en: d.en, ping: !!d.ping, def: d };
@@ -1083,6 +1100,13 @@
     }
     pingUntil = t + PING_CD;
     ripple();
+    // 系统开了「减少动态效果」时 CSS 会把 ripple 动画整个关掉，
+    // 这里补一层不依赖 animation 的边框亮起，保证点下去一定看得见反应
+    const deck = $('vShip');
+    if (deck) {
+      deck.classList.add('ping-hit');
+      setTimeout(() => deck.classList.remove('ping-hit'), 240);
+    }
     if (btn) {
       btn.classList.add('flash');
       setTimeout(() => btn.classList.remove('flash'), 600);
@@ -1104,12 +1128,12 @@
       setCls(t.btn, 'on', activeOf(d.a));
     });
 
-    // PING 冷却：状态字换成秒数，点下去就有反应
+    // PING 冷却：状态字换成秒数，点下去就有反应；中继断了直接写「离线」，别让人以为点了没反应
     const pt = ui.tiles['v_invoke_ping'];
     if (pt) {
       const left = pingUntil - now();
       setCls(pt.btn, 'on', left > 0);
-      setTxt(pt.sub, left > 0 ? (left / 1000).toFixed(1) + 's' : '声呐');
+      setTxt(pt.sub, left > 0 ? (left / 1000).toFixed(1) + 's' : (linkState() === 'on' ? '声呐' : '离线'));
     }
 
     mfdDirty = true;
@@ -1479,6 +1503,20 @@
   let wheelAnimating = false;
   const wheelPages = Math.max(1, Math.ceil(EMOTES.length / EMOTE_PER_PAGE));
 
+  /** 点某个表情格：pointerup 与 click 两个通道都汇到这里，300ms 内只发一次 */
+  function wheelPick(b) {
+    if (!b || b.disabled || !b.__m) { return; }
+    const t = now();
+    if (t - b.__handled < 300) { return; }
+    b.__handled = t;
+    const m = b.__m;
+    if (fire(m.a, 0, { label: m.cn })) {
+      b.classList.add('flash');
+      setTimeout(() => b.classList.remove('flash'), 500);
+      closeWheel();
+    }
+  }
+
   function buildWheel() {
     const ring = $('wheelGrid');
     ring.innerHTML = '';
@@ -1510,13 +1548,12 @@
         const s = document.createElement('em');
         s.textContent = m.en;
         b.appendChild(t); b.appendChild(s);
+        b.__m = m;
+        b.__handled = -1e9;
         b.addEventListener('click', (e) => {
-          if (b.__dragged) { e.preventDefault(); return; }
-          if (fire(m.a, 0, { label: m.cn })) {
-            b.classList.add('flash');
-            setTimeout(() => b.classList.remove('flash'), 500);
-            closeWheel();
-          }
+          e.preventDefault();
+          if (b.__dragged) { return; }
+          wheelPick(b);
         });
       }
       ring.appendChild(b);
@@ -1593,6 +1630,8 @@
   }
 
   // 左右拖动翻页：pointer 事件 + touch-action:none（否则手机上浏览器会把手势吃掉）
+  // 注意：这里绝不能 stage.setPointerCapture()——指针被捕获后，pointerup/click 的 target
+  // 会被重定向到 stage，按钮自己永远收不到 click，表现就是「轮盘点哪都没反应」。
   (function bindWheelSwipe() {
     const stage = $('wheelGrid').parentElement;
     const ring = $('wheelGrid');
@@ -1605,7 +1644,6 @@
       pid = e.pointerId;
       sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
       ring.style.transition = 'none';
-      if (stage.setPointerCapture) { try { stage.setPointerCapture(pid); } catch (err) { /* 忽略 */ } }
     };
 
     const onMove = (e) => {
@@ -1621,7 +1659,9 @@
 
     const onUp = (e) => {
       if (!tracking) { return; }
+      if (e.pointerId !== undefined && pid >= 0 && e.pointerId !== pid) { return; }
       tracking = false;
+      const moved = (Math.abs(dx) > 8 || Math.abs(dy) > 8);
       const ws = stage.clientWidth || 280;
       const thr = Math.max(36, ws * 0.16);
       ring.style.transition = 'transform 160ms ease-out, opacity 160ms ease-out';
@@ -1659,13 +1699,22 @@
           setTimeout(() => { hit.__dragged = false; }, 320);
         }
       }
+      // 没拖动就当「点了一下」：这里直接落子，不依赖 click。
+      // 手机浏览器在 touch-action:none 的容器里也可能把 click 吞掉。
+      if (!moved) {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const hit = el && el.closest ? el.closest('.wheel-ring button') : null;
+        if (hit) { wheelPick(hit); }
+      }
       dx = 0; dy = 0; pid = -1;
     };
 
     stage.addEventListener('pointerdown', onDown);
-    stage.addEventListener('pointermove', onMove);
-    stage.addEventListener('pointerup', onUp);
-    stage.addEventListener('pointercancel', () => {
+    // move/up 挂在 window：手指滑出圆盘也能继续跟手，而且不会再抢走按钮的 click
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', (e) => {
+      if (!tracking) { return; }
       tracking = false; dx = 0; dy = 0; pid = -1;
       resetWheelOffset();
     });
@@ -1881,6 +1930,10 @@
     });
     btn.addEventListener('pointercancel', cancel);
     btn.addEventListener('pointerleave', () => { if (down && !wheelFired) { cancel(); } });
+    // 手机上系统手势打断时 pointerup 可能永远不来，down 会卡在 true，
+    // 之后长按就再也弹不出轮盘——这里用 window 兜底复位（btn 自己的 up 已先 cancel，无副作用）
+    window.addEventListener('pointerup', () => { if (down) { cancel(); } });
+    window.addEventListener('pointercancel', () => { if (down) { cancel(); } });
     btn.addEventListener('contextmenu', (e) => { e.preventDefault(); });
   })();
   $('wheelMask').addEventListener('click', closeWheel);
