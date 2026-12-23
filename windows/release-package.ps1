@@ -6,7 +6,7 @@ $win = Join-Path $root 'windows'
 $relay = Join-Path $root 'pc-relay'
 $out = Join-Path $root 'dist\release'
 $stage = Join-Path $out 'StantonLinkRelay'
-$ver = '1.1.0'
+$ver = '1.1.1'
 
 # 1) 编译外壳
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $win 'build-shell.ps1')
@@ -68,7 +68,7 @@ Copy-Item (Join-Path $protoSrc '*') $protoDst -Recurse -Force
 
 # 7) 说明
 $readme = @'
-StantonLink Relay 1.1.0（便携版）
+StantonLink Relay 1.1.1（便携版）
 ==================================
 
 双击 StantonLinkRelay.exe 即可，无需安装、无需装 Node.js。
