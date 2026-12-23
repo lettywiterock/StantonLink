@@ -23,6 +23,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const WebSocket = require('ws');
 
 const cfgPath = path.join(__dirname, 'config.json');
@@ -170,9 +171,79 @@ function ingest(obj) {
   }
 }
 
-// ---------------------------------------------------------------- WebSocket 服务
+// ---------------------------------------------------------------- HTTP + WebSocket 服务
+//
+// 同一个端口同时干两件事：
+//   http://<ip>:<port>/         → pc-relay/web 下的网页面板（手机浏览器打开就能用）
+//   ws://<ip>:<port>/link       → 遥测流（网页端与 HarmonyOS App 共用同一条协议）
+//
+// 为什么要网页端：手机装上任何东西都得签名、要审核、要备案；改成浏览器打开，
+// 玩家只下中继就够了，Android / iOS / 鸿蒙 / 桌面浏览器通吃，改一行前端刷新即生效。
 
-const wss = new WebSocket.Server({ port: PORT, host: cfg.host, path: WS_PATH, perMessageDeflate: false });
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8'
+};
+
+const WEB_ROOT = path.join(__dirname, 'web');
+
+function serveStatic(req, res) {
+  let rel = '/';
+  try {
+    rel = decodeURIComponent((req.url || '/').split('?')[0]) || '/';
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('bad url');
+    return;
+  }
+  if (rel === '/' || rel.endsWith('/')) {
+    rel += 'index.html';
+  }
+  // 目录穿越防护：resolve 之后必须还在 WEB_ROOT 之内
+  const target = path.resolve(WEB_ROOT, '.' + rel);
+  if (target !== WEB_ROOT && target.indexOf(WEB_ROOT + path.sep) !== 0) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('forbidden');
+    return;
+  }
+  fs.stat(target, (err, st) => {
+    if (err || !st.isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 ' + rel);
+      return;
+    }
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': st.size,
+      // 中继是随包升级的，网页也跟着中继走，所以不做长缓存：改完刷新就是新版
+      'Cache-Control': 'no-cache'
+    });
+    fs.createReadStream(target).pipe(res).on('error', () => res.destroy());
+  });
+}
+
+const httpServer = http.createServer((req, res) => {
+  const p = (req.url || '/').split('?')[0];
+  if (p === WS_PATH) {
+    // 用 http:// 直接访问 WS 路径时给个能看懂的提示，而不是挂在 upgrade 上不响应
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('这里是 WebSocket 端点，请用 ws:// 连接');
+    return;
+  }
+  serveStatic(req, res);
+});
+
+const wss = new WebSocket.Server({ server: httpServer, path: WS_PATH, perMessageDeflate: false });
 const clients = new Set();
 
 function sendFrame(ws, frame) {
@@ -186,20 +257,32 @@ function sendFrame(ws, frame) {
   }
 }
 
-wss.on('listening', () => {
+httpServer.on('listening', () => {
   console.log(`[relay] WebSocket 监听 ws://${cfg.host}:${PORT}${WS_PATH}`);
   console.log(`[relay] 数据源：${mock ? 'MOCK（模拟遥测）' : 'LIVE gRPC ' + cfg.grpcAddress}`);
+  if (!fs.existsSync(path.join(WEB_ROOT, 'index.html'))) {
+    console.warn('[relay] 缺少 web/index.html，网页面板不可用（不影响手机 App 连接）');
+  }
   const ips = lanIPs();
   if (ips.length === 0) {
     console.log('[relay] 未检测到局域网 IPv4，请检查网络');
   } else {
+    console.log('[relay] ------------------------------------------------------------');
+    console.log('[relay] 手机 / 平板不用装 App：浏览器打开下面这个地址');
     for (const ip of ips) {
-      // 手机端靠 UDP 自动发现，这里只是让日志能看出"这条网卡上是哪个地址"
-      console.log(`[relay] 监听地址： ws://${ip}:${PORT}${WS_PATH}`);
+      console.log(`[relay]     http://${ip}:${PORT}/`);
+    }
+    console.log('[relay] 想当 App 用：浏览器菜单 → 添加到主屏幕，之后全屏打开');
+    console.log('[relay] ------------------------------------------------------------');
+    // 下面这条是给 HarmonyOS 版 App 看的，App 会自己 UDP 发现，不用手抄
+    for (const ip of ips) {
+      console.log(`[relay] 手机 App 直连： ws://${ip}:${PORT}${WS_PATH}`);
     }
   }
   startDiscovery();
 });
+
+httpServer.listen(PORT, cfg.host);
 
 // ---------------------------------------------------------------- 局域网自动发现（UDP）
 //

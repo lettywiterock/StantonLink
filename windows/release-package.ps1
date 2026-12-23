@@ -41,6 +41,14 @@ Get-ChildItem $nmStage -Recurse -File -ErrorAction SilentlyContinue |
 $nmSize = [math]::Round(((Get-ChildItem $nmStage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
 Write-Output ("[pack] node_modules 裁剪后 " + $nmSize + " MB")
 
+# 4.2) 网页面板：浏览器打开 http://<ip>:<port>/ 就能用，不用装任何 App
+#      这块是给 Android / iOS / 鸿蒙通用的一份前端，跟着中继一起发
+$webSrc = Join-Path $relay 'web'
+if (-not (Test-Path (Join-Path $webSrc 'index.html'))) { throw "缺少网页面板源：$webSrc\index.html" }
+Copy-Item $webSrc (Join-Path $stage 'relaypayload\web') -Recurse -Force
+$webSize = [math]::Round(((Get-ChildItem (Join-Path $stage 'relaypayload\web') -Recurse -File | Measure-Object Length -Sum).Sum / 1KB), 0)
+Write-Output ("[pack] 网页面板 " + $webSize + " KB")
+
 # 5) 脱敏配置（口令留空，由使用者自己填）
 #    必须写成「无 BOM」的 UTF-8：node 的 JSON.parse 不认 BOM，带 BOM 会直接起不来
 #    （报 SyntaxError: Unexpected token '﻿'）——线上版本踩过这个坑
@@ -64,50 +72,61 @@ StantonLink Relay 1.1.0（便携版）
 ==================================
 
 双击 StantonLinkRelay.exe 即可，无需安装、无需装 Node.js。
-手机端是同一套项目的 HarmonyOS App（StantonLink）。
 
-首次使用（三步）
-----------------
+手机 / 平板不用装任何东西
+------------------------
+1. 双击 StantonLinkRelay.exe，窗口日志里会出现一行地址，形如：
+       http://192.168.1.100:28765/
+   （地址里的 IP 是这台电脑当前的局域网地址，换了网络会变）
+2. 手机连上同一个 WiFi，用浏览器打开这个地址，面板就出来了。
+3. 想当 App 用：浏览器菜单 →「添加到主屏幕」，之后从桌面全屏打开。
+
+首次接游戏（三步）
+------------------
 1. 填口令：用记事本打开 relaypayload\config.json，
    把 "passphrase": "" 填成游戏里显示的那串遥测口令（形如 canal-iris-diamond）。
    口令每次启动游戏都可能变，变了就要重新填。
 2. 打开 StantonLinkRelay.exe，数据源选 LIVE（没有游戏时选 MOCK 可以离线看界面）。
-3. 把界面上显示的地址（IP + 端口）抄进手机 App 的「设置」，保证手机与电脑在同一个局域网。
+3. 游戏必须正在运行、且已进入宇宙——主菜单里没有遥测数据。
 
-如果手机连不上
---------------
+连不上怎么办
+------------
 · 点界面上的「放行防火墙」，UAC 弹窗点"是"。
-· 确认手机和电脑在同一路由器/同一个 WiFi；访客网络、AP 隔离会挡住设备互访。
-· 游戏必须正在运行、且已进入宇宙（菜单里没有遥测数据）。
+· 确认手机和电脑在同一个路由器、同一个 WiFi；访客网络和 AP 隔离会挡住设备互访。
+· 换了 WiFi 之后地址会变，重新看一眼窗口里的那行地址。
 
-界面上的四件事
+鸿蒙 App 也能直连
+----------------
+同一套协议，HarmonyOS 版 StantonLink 可以直接连 ws://地址:端口/link，
+App 会自己用 UDP 发现中继，不用手填 IP。网页版和 App 可以同时开着。
+
+界面上的几件事
 --------------
 数据源   MOCK 模拟遥测 / LIVE 连真实游戏
-地址     手机端要填的 IP 与端口，点一下即可复制
-防火墙   一键放行入站 8765
+防火墙   一键放行入站端口
 自启     勾选后开机在托盘里跑
+复制     复制当前地址
 
-程序在哪、怎么关（容易困惑的地方）
-----------------------------------
-· 窗口固定出现在屏幕左上角。启动后如果被别的窗口挡住，
-  点任务栏的 StantonLink Relay，或点右下角托盘图标把它叫出来。
-· 点窗口右上角的 X 不是退出，是收进托盘（右下角小图标），中继继续运行。
+程序在哪、怎么关
+----------------
+· 窗口固定出现在屏幕左上角。被别的窗口挡住时，点任务栏的 StantonLink Relay，
+  或点右下角托盘图标把它叫出来。
+· 点窗口右上角的 X 不是退出，是收进托盘，中继继续运行。
   想找回来：双击托盘图标。想真正退出：右键托盘图标 → 退出。
-· 便携版没有安装过程，怕下次找不到就点界面上的「放到桌面」，
-  会在桌面放一个带图标的快捷方式。
-· 只有开着这个程序中继才在跑；关掉程序，手机就断开了。
+· 关掉程序，手机就断开了。
 
 原理
 ----
 游戏在本机 127.0.0.1:2942 提供 gRPC 遥测，只有本机能连。
-本中继主动连上它，再把数据以 WebSocket 发布到局域网 0.0.0.0:8765/link。
-手机是"连进来"的一方。
+本中继连上它，再把数据以 WebSocket 发布到局域网，同时把网页面板一起托管出来。
+请求和页面走同一个端口：页面是 http://<ip>:<端口>/，数据是 ws://<ip>:<端口>/link。
 
 目录
 ----
-relaypayload\   中继本体（node.exe + relay.js + 依赖），升级时整目录替换即可
-relaypayload\proto\  RSI 官方 SDK 5.0.4 的 api.proto / types.proto，仅用于解析本机遥测
-shell.ini       外壳设置（模式/端口/自启），删掉恢复默认
+relaypayload\       中继本体（node.exe + relay.js + 依赖），升级时整目录替换
+relaypayload\web\   网页面板（手机浏览器加载的就是这套）
+relaypayload\proto\ RSI 官方 SDK 5.0.4 的 api.proto / types.proto，仅用于解析本机遥测
+shell.ini           外壳设置（模式/端口/自启），删掉恢复默认
 '@
 [System.IO.File]::WriteAllText((Join-Path $stage 'README.txt'), $readme, (New-Object System.Text.UTF8Encoding($true)))
 

@@ -1,0 +1,25 @@
+{
+  "name": "StantonLink 座舱面板",
+  "short_name": "StantonLink",
+  "description": "星际公民外置座舱面板：读取本地中继的遥测，并下发船内开关动作。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#05070A",
+  "theme_color": "#05070A",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,14 +1,16 @@
 # StantonLink
 
-《星际公民》(Star Citizen) 的**手机副屏 MFD 面板**：HarmonyOS 应用 + Windows 中继，把游戏遥测做成一块横屏操控台。
+《星际公民》(Star Citizen) 的**手机副屏 MFD 面板**：网页面板 + Windows 中继（另附 HarmonyOS 原生版），把游戏遥测做成一块横屏操控台。
 
-- 手机端：`entry/`（ArkTS / ArkUI，bundleName `com.stantonlink.telemetry`）
-- PC 中继：`pc-relay/`（Node.js，把游戏 gRPC 遥测转成 WebSocket，并回传动作指令）
+- 手机端（网页，推荐）：`pc-relay/web/`（零依赖 PWA，手机浏览器打开中继地址就能用，**不用装任何 App**）
+- 手机端（原生，可选）：`entry/`（ArkTS / ArkUI，bundleName `com.stantonlink.telemetry`）
+- PC 中继：`pc-relay/`（Node.js，把游戏 gRPC 遥测转成 WebSocket，回传动作指令，并托管网页面板）
 
 ## 它是什么
 
 游戏在本机 `127.0.0.1:2942` 提供 gRPC 双向流遥测，手机无法直连，所以中间必须有一层 PC 中继。
-链路：`游戏 gRPC → relay.js(WS) → 手机 App`，动作按钮走反向 `cmd` 回到 `TriggerGameAction`。
+链路：`游戏 gRPC → relay.js(HTTP + WS) → 手机浏览器 / 手机 App`，动作按钮走反向 `cmd` 回到 `TriggerGameAction`。
+同一个端口同时提供网页和数据：页面是 `http://<ip>:<端口>/`，数据是 `ws://<ip>:<端口>/link`。
 
 面板分两种形态，按游戏内状态自动切换，也可在设置里手动锁定：
 
@@ -27,9 +29,10 @@ entry/src/main/ets/
   ui/normal/       步行面板（NormalMode）
   ui/theme/        配色
 pc-relay/
-  relay.js         中继主程序
+  relay.js         中继主程序（HTTP 静态服务 + WebSocket）
+  web/             网页面板：index.html / app.css / app.js / manifest / 图标
   proto/           RSI 官方 proto（api.proto / types.proto）
-windows/           中继的 Windows 打包与安装脚本
+windows/           中继的 Windows 打包与安装脚本（发布包会带上 web/）
 ```
 
 ## 跑起来
@@ -45,9 +48,22 @@ node relay.js --live
 
 口令每次启动都可能变，在游戏的遥测设置里能看到（形如 `canal-iris-diamond`）。`--mock` 可用假数据离线调 UI。
 
-**2. 手机端**
+启动后日志会打出每个网卡的地址：
 
-用 DevEco Studio 打开工程根目录，签名后构建安装。手机与 PC 需在同一网段，App 设置里填 PC 的 IP（默认示例 `192.168.1.100`）。
+```
+[relay] 手机 / 平板不用装 App：浏览器打开下面这个地址
+[relay]     http://192.168.1.100:28765/
+```
+
+**2. 手机端（网页，推荐）**
+
+手机与 PC 同一个 WiFi，浏览器打开上面那行地址即可；浏览器菜单里「添加到主屏幕」就能当全屏 App 用。
+Android / iOS / 鸿蒙 / 桌面浏览器通用，不需要签名、不需要上架。
+
+**3. 手机端（原生 App，可选）**
+
+用 DevEco Studio 打开工程根目录，签名后构建安装。手机与 PC 需在同一网段，App 会 UDP 自动发现中继，也可在设置里手填 `192.168.1.100:28765`。
+原生版额外支持 BLE / USB 两项非局域网通道（网页受浏览器限制只能走 WiFi）。
 
 ## 关于凭据与提交安全
 
@@ -66,6 +82,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/precommit-scan.ps1
 
 ## 已知边界
 
+- 网页面板只能走 WiFi：Web Bluetooth / WebUSB 要求 HTTPS，内网 `http://` 下不可用，所以 BLE 与 USB 通道只在原生版里。
+- 网页面板不做 service worker 离线缓存：中继没开时页面本身也打不开（数据本来就要中继才有）。
 - 电力分配只有「通电/断电」，官方 191 条动作里没有 ±1 或百分比，所以拖拽只做 10 格配额的可视化与开关。
 - `v_scanning_trigger_scan` 在实战里始终返回 `MAP_INACTIVE`，扫描用 `v_invoke_ping`。
 - 货舱坡道与机翼变形没有可读的遥测字段，按钮高亮用本地记忆维持。
