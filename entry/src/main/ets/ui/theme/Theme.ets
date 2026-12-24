@@ -1,19 +1,22 @@
-/** StantonLink 视觉基调：深空底色 + 两条模式主色（飞船=青，常态=琥珀） */
+/**
+ * 对比度按 WCAG 2.1 卡：正文 / 小字 >= 4.5:1，标题与图标 >= 3:1（华为上架检测同一口径）。
+ * 括号里是最差情况，即落在最亮的卡片底色 CARD2 #141B23 上的比值。
+ */
 export class Pal {
   static readonly BG: string = '#05070A';
   static readonly CARD: string = '#0D1218';
   static readonly CARD2: string = '#141B23';
   static readonly LINE: string = '#1E2A36';
-  static readonly TEXT: string = '#D7E3EE';
-  static readonly DIM: string = '#6B7C8F';
-  static readonly SHIP: string = '#39D3FF';
-  static readonly SHIP_DIM: string = '#14546A';
-  static readonly NORMAL: string = '#F2A33C';
-  static readonly NORMAL_DIM: string = '#5E3F14';
-  static readonly OK: string = '#3DDC97';
-  static readonly WARN: string = '#F5C542';
-  static readonly BAD: string = '#FF5C5C';
-  static readonly OFF: string = '#26313C';
+  static readonly TEXT: string = '#D7E3EE';       // 13.31:1
+  static readonly DIM: string = '#8A9AAB';        // 6.02:1  次要标签
+  static readonly SHIP: string = '#39D3FF';       // 9.86:1
+  static readonly SHIP_DIM: string = '#2E8FB8';   // 4.74:1  青色的弱化档，仍要能读
+  static readonly NORMAL: string = '#F2A33C';     // 8.32:1
+  static readonly NORMAL_DIM: string = '#B5802F'; // 5.03:1  琥珀的弱化档
+  static readonly OK: string = '#3DDC97';         // 9.81:1
+  static readonly WARN: string = '#F5C542';       // 10.69:1
+  static readonly BAD: string = '#FF5C5C';        // 5.73:1
+  static readonly OFF: string = '#74859A';        // 4.60:1  最弱一档，不能再压，压下去就过不了检测
 }
 
 /** 定长小数格式化，NaN/Infinity 显示 -- */

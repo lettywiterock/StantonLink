@@ -1553,15 +1553,15 @@ export struct ControlPanel {
           this.powerTriangle()
           Text(this.pwWpn ? '武器 ' + this.quotaAt(0) : '武器 断')
             .fontSize(9)
-            .fontColor(this.pwWpn ? (this.aW > 0.4 ? Pal.SHIP : Pal.DIM) : '#5A6068')
+            .fontColor(this.pwWpn ? (this.aW > 0.4 ? Pal.SHIP : Pal.DIM) : Pal.OFF)
             .position({ x: this.cw / 2 - 20, y: this.triAy() + 10 })
           Text(this.pwShd ? '护盾 ' + this.quotaAt(1) : '护盾 断')
             .fontSize(9)
-            .fontColor(this.pwShd ? (this.aS > 0.4 ? Pal.SHIP : Pal.DIM) : '#5A6068')
+            .fontColor(this.pwShd ? (this.aS > 0.4 ? Pal.SHIP : Pal.DIM) : Pal.OFF)
             .position({ x: this.cw / 2 - this.triR() * 0.44 - 22, y: this.ch / 2 - this.triR() * 0.26 - 6 })
           Text(this.pwEng ? '引擎 ' + this.quotaAt(2) : '引擎 断')
             .fontSize(9)
-            .fontColor(this.pwEng ? (this.aE > 0.4 ? Pal.SHIP : Pal.DIM) : '#5A6068')
+            .fontColor(this.pwEng ? (this.aE > 0.4 ? Pal.SHIP : Pal.DIM) : Pal.OFF)
             .position({ x: this.cw / 2 + this.triR() * 0.44 - 22, y: this.ch / 2 - this.triR() * 0.26 - 6 })
         }
 

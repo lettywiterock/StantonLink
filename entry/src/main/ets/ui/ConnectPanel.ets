@@ -245,6 +245,11 @@ export struct ConnectPanel {
               .type(InputType.Number)
               .fontSize(13)
               .height(38)
+              // 前景色必须自己给：系统组件的默认字色跟着系统主题走，
+              // 浅色主题下是近黑，落在 CARD2 #141B23 上等于看不见
+              .fontColor(Pal.TEXT)
+              .placeholderColor(Pal.DIM)
+              .caretColor(Pal.SHIP)
               .backgroundColor(Pal.CARD2)
               .borderRadius(8)
               .onChange((v: string) => {

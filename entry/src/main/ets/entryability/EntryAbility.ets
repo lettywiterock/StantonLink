@@ -5,7 +5,10 @@ import { Settings } from '../core/config/Settings';
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+    // 皮肤本身就是固定深色（Pal.BG #05070A），必须把系统也锁到深色：
+    // 跟着系统走的话，系统处于浅色模式时 TextInput / Toggle 这类系统组件会按浅色主题取近黑前景色，
+    // 落在我们的深色卡片上就完全看不见（设置页「请求频率 Hz」输入框踩过这个坑）
+    this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
     // 配置必须先于 UI 起来时初始化，否则 @StorageProp 拿到的是默认值
     Settings.init();
     hilog.info(0x0000, 'testTag', '%{public}s', 'Ability onCreate');
