@@ -81,7 +81,7 @@ export struct ShipMode {
     if (v === 1) {
       return 'NAV';
     } else if (v === 2) {
-      return 'SCM';
+      return 'COMBAT';
     } else if (v === 3) {
       return 'STEALTH';
     }
@@ -241,11 +241,11 @@ export struct ShipMode {
               accent: Pal.SHIP, action: Actions.MASTER_NAV, onTap: this.onCmd
             })
             ActionTile({
-              label: 'SCM', sub: '战斗', active: this.master === 2,
+              label: 'COMBAT', sub: '机动', active: this.master === 2,
               accent: Pal.SHIP, action: Actions.MASTER_SCM, onTap: this.onCmd
             })
             ActionTile({
-              label: '循环', sub: 'NAV ⇄ SCM', active: false,
+              label: '循环', sub: 'NAV ⇄ COMBAT', active: false,
               accent: Pal.SHIP, action: Actions.MASTER_CYCLE, onTap: this.onCmd
             })
           }

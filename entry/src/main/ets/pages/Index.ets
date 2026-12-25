@@ -196,7 +196,7 @@ struct Index {
         .fontColor(Pal.SHIP)
         .fontWeight(FontWeight.Medium)
         .letterSpacing(4)
-      Text('遥测 · 手机座舱面板')
+      Text('遥测 · 局域网副屏')
         .fontSize(11)
         .fontColor(Pal.DIM)
         .margin({ top: 6 })
@@ -215,7 +215,7 @@ struct Index {
 
       Column({ space: 6 }) {
         Text('1. 电脑上打开 StantonLink Relay，点「启动中继」').fontSize(11).fontColor(Pal.DIM)
-        Text('2. LIVE 模式需在电脑端填一次游戏内的遥测口令').fontSize(11).fontColor(Pal.DIM)
+        Text('2. LIVE 模式需在电脑端填一次遥测口令').fontSize(11).fontColor(Pal.DIM)
         Text('3. 手机与电脑连同一个 WiFi，两端自动配对，不用填 IP').fontSize(11).fontColor(Pal.DIM)
       }
       .alignItems(HorizontalAlign.Start)
@@ -223,7 +223,7 @@ struct Index {
 
       Blank()
 
-      Text('进入游戏驾驶位后自动切换为飞船模式')
+      Text('检测到操控数据后自动切换仪表布局')
         .fontSize(10)
         .fontColor(Pal.OFF)
         .margin({ bottom: 20 })

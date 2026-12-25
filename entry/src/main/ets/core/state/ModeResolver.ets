@@ -87,11 +87,11 @@ export class ModeResolver {
   /** 头部展示用的模式名 */
   modeLabel(mode: UiMode): string {
     if (mode === UiMode.SHIP) {
-      return '飞船模式';
+      return '操控模式';
     } else if (mode === UiMode.NORMAL) {
       return '常态模式';
     }
-    return '待进入游戏';
+    return '待接入';
   }
 
   /** 二次信息：座舱/步行/EVA */

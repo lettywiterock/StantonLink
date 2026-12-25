@@ -13,7 +13,7 @@ import { promptAction } from '@kit.ArkUI';
 @Component
 export struct StatusBar {
   @StorageProp('ui.mode') mode: number = 0;
-  @StorageProp('ui.modeText') modeText: string = '待进入游戏';
+  @StorageProp('ui.modeText') modeText: string = '待接入';
   @StorageProp('ui.modeSub') modeSub: string = '';
   @StorageProp('ui.link') link: number = 0;
   @StorageProp('ui.linkText') linkText: string = '离线';
@@ -31,7 +31,7 @@ export struct StatusBar {
     if (this.modeLocal === 1) {
       return '步行模式';
     } else if (this.modeLocal === 2) {
-      return '飞船模式';
+      return '操控模式';
     }
     return this.modeText;
   }

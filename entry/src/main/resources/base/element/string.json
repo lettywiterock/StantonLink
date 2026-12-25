@@ -2,11 +2,11 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "StantonLink telemetry cockpit panel"
+      "value": "StantonLink telemetry panel"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "StantonLink main ability"
+      "value": "StantonLink telemetry panel"
     },
     {
       "name": "EntryAbility_label",

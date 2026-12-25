@@ -2,9 +2,9 @@
   "app": {
     "bundleName": "com.stantonlink.telemetry",
     "vendor": "stantonlink",
-    "versionCode": 1001002,
-    "versionName": "1.1.1",
-    "buildVersion": "3",
+    "versionCode": 1001003,
+    "versionName": "1.1.2",
+    "buildVersion": "4",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

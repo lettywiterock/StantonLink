@@ -10,7 +10,7 @@
  *   中心与两侧都不分页、不分状态：飞行只有一套面板，作业功能用「矿头」按需伸出。
  */
 export interface TileDef {
-  id: string;      // 下行动作名，PC 中继按同名透传给游戏
+  id: string;      // 下行动作名，PC 中继按同名透传
   label: string;   // 中文主标
   en: string;      // 英文小标（舰载件都带英文，便于形成肌肉记忆）
   hold: number;    // 长按确认时长（毫秒），0 表示单击即发

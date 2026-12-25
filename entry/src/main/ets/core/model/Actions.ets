@@ -45,7 +45,7 @@ export function actionLabel(a: string): string {
   } else if (a === Actions.QT_SPOOL) {
     return '量子';
   } else if (a === Actions.MASTER_SCM) {
-    return 'SCM';
+    return 'COMBAT';
   } else if (a === Actions.MASTER_NAV) {
     return 'NAV';
   }

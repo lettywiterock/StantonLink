@@ -31,7 +31,7 @@ interface SlotDef {
  */
 @Component
 export struct ControlPanel {
-  @StorageProp('ui.modeText') modeText: string = '待进入游戏';
+  @StorageProp('ui.modeText') modeText: string = '待接入';
   @StorageProp('ui.modeSub') modeSub: string = '';
   @StorageProp('ui.link') link: number = 0;
   @StorageProp('ui.linkText') linkText: string = '离线';
@@ -416,7 +416,7 @@ export struct ControlPanel {
     if (this.master === 1) {
       return 'NAV';
     } else if (this.master === 2) {
-      return 'SCM';
+      return 'COMBAT';
     } else if (this.master === 3) {
       return 'STL';
     }
